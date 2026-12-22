@@ -28,6 +28,9 @@ calibrated against June's on-watch logs. Not yet confirmed on a watch.
   end. Opening all 61 takes ~125 KB. `tools/tag_pdcs.py` repacks new art.
 - Art is freed only by the garbage collector, which can't see its size. Load each
   piece once, keep it, and never open many in one timer job.
+- **Load art before painting, never during it.** The system copies the screen when
+  it is ready, even halfway through a frame, so slow painting shows up as missing
+  petals or a smiley with no outline. Leave a rest between frames too.
 - Never keep re-rotating one copy of an image by angles other than 90 degrees:
   rounding shrinks it. Start again from the original.
 

@@ -40,7 +40,10 @@ const face = {
 	hour: 0,          // the real hour, 0..23
 	shown: 0,         // the hour the FLOWER displays: catches up when you look
 	weather: null,    // { temp, desc }
-	locating: false,
+	place: null,      // { lat, lon }: where we last were
+	where: null,      // the Location request in flight, if any
+	asked: 0,         // when the weather request in flight was sent; 0 = none
+	retryTimer: null, retryIn: 30000,
 
 	// Art slot -> resource id (see slotOf). null until known.
 	res: null,
@@ -65,6 +68,8 @@ const face = {
 
 	// Charging.
 	charging: false, percent: 0, chargeTick: 0, chargeTimer: null,
+	still: null,      // the growing (0-2) and falling (3-5) petal images
+	moving: [],       // each one turned to where it is now: { pos, image }
 
 	// Sensor/message instances: must stay referenced or the GC unsubscribes them.
 	accel: null, battery: null, channel: null,
@@ -111,6 +116,11 @@ const face = {
 	save(key, value) {
 		try { localStorage.setItem(key, JSON.stringify(value)); } catch { }
 	},
+	// Free dropped images now. Many small asks overflow the chunk pool, which makes
+	// the GC run. (One ask larger than the pool would abort the app.)
+	clean() {
+		for (let i = 0; i < 24; i++) new ArrayBuffer(1024);
+	},
 	// First launch of a new build: open every resource once to learn the ids,
 	// 3 per timer job.
 	scan() {
@@ -119,9 +129,7 @@ const face = {
 		const found = new Uint8Array(61);
 		let id = 1;
 		const step = () => {
-			// Many small asks overflow the chunk pool, which forces the GC to free
-			// the last batch. (One ask larger than the pool would abort the app.)
-			for (let i = 0; i < 24; i++) new ArrayBuffer(1024);
+			this.clean();
 			for (let n = 0; n < 3 && id <= 62; n++, id++) {     // 61 images + the menu icon
 				try { found[this.slotOf(new Poco.PebbleDrawCommandSequence(id))] = id; } catch { }
 			}
@@ -242,25 +250,49 @@ const face = {
 	setCharging(on) {
 		if (on === this.charging) return;
 		this.charging = on;
+		this.spun = [];
+		this.spunAt = [];
+		this.spunBase = -1;
 		if (on) {
 			if (this.animTimer) Timer.clear(this.animTimer);
 			this.animTimer = null;
 			this.animLeft = 0;
 			if (this.planTimer) this.endCascade();
 			this.chargeTick = 0;
-			this.chargeTimer = Timer.repeat(() => {
-				this.chargeTick++;
-				this.draw();
-				new ArrayBuffer(2048);
-			}, 167);
+			// Let go of art that charging doesn't show, then open everything the
+			// animation needs before it starts, so that nothing is read from flash
+			// in the middle of a frame.
+			this.loadPetals();
+			this.petals = this.petals.slice(0, 1);
+			this.bee = this.head = this.tongue = this.icon = null;
+			this.beeAt = this.headKey = this.tongueAt = this.iconKey = -1;
+			this.clean();
+			this.still = [];
+			for (let i = 0; i < 6; i++) this.still.push(this.art(i < 3 ? 6 + i : i));
 		}
 		else {
-			Timer.clear(this.chargeTimer);
-			this.chargeTimer = null;
+			if (this.chargeTimer) Timer.clear(this.chargeTimer);
+			this.chargeTimer = this.still = null;
+			this.moving = [];
+			this.petals = [];
+			this.clean();
 		}
 		this.loadFace();
 		this.draw();
-		if (!on) this.look();
+		if (on) this.chargeNext();
+		else this.look();
+	},
+	// ~6 frames a second, but always with a rest before the next frame. The system
+	// copies the screen when IT is ready, even halfway through our drawing, so
+	// frames drawn back to back show up with pieces missing.
+	chargeNext(took = 0) {
+		this.chargeTimer = Timer.set(() => {
+			const from = Date.now();
+			this.chargeTick++;
+			this.draw();
+			new ArrayBuffer(4096);                  // keep the GC running
+			this.chargeNext(Date.now() - from);
+		}, Math.max(167 - took, 70));
 	},
 
 	// ── Phone settings ──────────────────────────────────────────
@@ -276,7 +308,7 @@ const face = {
 		set.yoshiMode     = !!get("YoshiMode",       set.yoshiMode);
 		set.yoshiColor    = Math.max(0, Math.min(3, get("YoshiColor", set.yoshiColor) | 0));
 		this.save("settings", set);
-		if (had !== set.useFahrenheit) this.locate();     // refetch in the new unit
+		if (had !== set.useFahrenheit) this.fetchWeather(true);   // in the new unit
 		// Keep only the art this mode uses.
 		if (set.yoshiMode) { this.bee = null; this.beeAt = -1; }
 		else { this.head = this.tongue = null; this.headKey = this.tongueAt = -1; }
@@ -285,50 +317,85 @@ const face = {
 	},
 
 	// ── Weather ─────────────────────────────────────────────────
+	// A GPS fix can take minutes, so don't wait for one: ask for the weather where
+	// we last were, and check the location alongside. Only a real move asks again.
+	refresh() {
+		if (watch.connected?.app === false) return;     // "connected" brings us back
+		if (this.place) this.fetchWeather();
+		this.locate();
+	},
 	// Only one Location may exist at a time, so skip if one is in flight.
 	locate() {
-		if (this.locating) return;
-		this.locating = true;
+		if (this.where) return;
 		const face = this;
 		try {
-			new Location({
+			this.where = new Location({
 				onSample() {
-					face.locating = false;
-					const at = this.sample();
-					this.close();
-					face.fetchWeather(at).catch(() => { });
+					const at = this.sample(), was = face.place;
+					face.where = null;
+					try { this.close(); } catch { }
+					if (!at) return;
+					// 0.05 degrees is 2-3 miles.
+					if (was && Math.abs(was.lat - at.latitude) < 0.05 && Math.abs(was.lon - at.longitude) < 0.05) return;
+					face.place = { lat: Number(at.latitude.toFixed(2)), lon: Number(at.longitude.toFixed(2)) };
+					face.save("place", face.place);
+					face.fetchWeather(true);
 				},
 				onError() {
-					face.locating = false;
-					this.close();
+					face.where = null;
+					try { this.close(); } catch { }
+					if (!face.place) face.retry();
 				}
 			});
-		} catch { this.locating = false; }
+			// The phone's own recent fix (up to an hour old) is plenty for weather.
+			this.where.configure({ maximumAge: 3600000, timeout: 30000 });
+		} catch { this.where = null; }
 	},
-	async fetchWeather(at) {
-		// text() + JSON.parse: Response.json() threw on valid JSON in June's firmware.
-		const response = await fetch("http://api.open-meteo.com/v1/forecast"
-			+ "?latitude=" + at.latitude + "&longitude=" + at.longitude
-			+ "&current=temperature_2m,weather_code"
-			+ (this.set.useFahrenheit ? "&temperature_unit=fahrenheit" : ""));
-		const now = JSON.parse(await response.text()).current, code = now.weather_code;
-		this.weather = {
-			temp: Math.round(now.temperature_2m),
-			desc: code === 0 ? "Clear" : code <= 2 ? "P. Cloudy" : code <= 48 ? "Cloudy"
-				: code <= 77 ? "Rain" : code <= 82 ? "Snow" : code <= 86 ? "Rain" : "Storm"
-		};
-		this.save("weather", this.weather);
-		this.save("weatherTime", Date.now());
-		if (!this.animTimer && !this.planTimer) this.draw();
+	async fetchWeather(force) {
+		// One request at a time, unless it got lost (5 minutes).
+		const asked = Date.now();
+		if (!this.place || (!force && asked - this.asked < 300000)) return;
+		this.asked = asked;
+		try {
+			// text() + JSON.parse: Response.json() threw on valid JSON in June's firmware.
+			const response = await fetch("http://api.open-meteo.com/v1/forecast"
+				+ "?latitude=" + this.place.lat + "&longitude=" + this.place.lon
+				+ "&current=temperature_2m,weather_code"
+				+ (this.set.useFahrenheit ? "&temperature_unit=fahrenheit" : ""));
+			const now = JSON.parse(await response.text()).current, code = now.weather_code;
+			if (asked !== this.asked) return;           // a newer request replaced this one
+			this.weather = {
+				temp: Math.round(now.temperature_2m),
+				desc: code === 0 ? "Clear" : code <= 2 ? "P. Cloudy" : code <= 48 ? "Cloudy"
+					: code <= 77 ? "Rain" : code <= 82 ? "Snow" : code <= 86 ? "Rain" : "Storm"
+			};
+			this.asked = 0;
+			this.retryIn = 30000;
+			this.save("weather", this.weather);
+			this.save("weatherTime", Date.now());
+			if (!this.animTimer && !this.planTimer && !this.charging) this.draw();
+		} catch {
+			if (asked === this.asked) this.asked = 0;
+			this.retry();
+		}
+	},
+	// Try again in 30 seconds, then 1 minute, 2, 4... up to 15.
+	retry() {
+		if (this.retryTimer) return;
+		this.retryTimer = Timer.set(() => {
+			this.retryTimer = null;
+			this.refresh();
+		}, this.retryIn);
+		this.retryIn = Math.min(this.retryIn * 2, 900000);
 	},
 
 	// ── Drawing ─────────────────────────────────────────────────
 	draw(event) {
 		if (event?.date) this.date = event.date;
 		try {
-			this.drawBackground();
 			if (this.charging) this.drawCharging();
 			else {
+				this.drawBackground();
 				this.drawPetals();
 				render.begin();
 				this.drawCenter();
@@ -431,11 +498,11 @@ const face = {
 				this.headKey = this.head ? key : -1;
 			}
 			// Tongue: rooted at the mouth (52px below center), its ball on the
-			// minute mark 125px from the CENTER, stretched to whatever length that takes.
+			// minute mark 128px from the CENTER (the edge is 130), stretched to reach it.
 			if (minute !== this.tongueAt) {
 				const image = this.art(60);
 				if (image) {
-					const pivot = Math.round(52 * s), reach = Math.round(125 * s);
+					const pivot = Math.round(52 * s), reach = Math.round(128 * s);
 					const vx = reach * Math.sin(angle), vy = -reach * Math.cos(angle) - pivot;
 					const stretch = Math.max(0.3, Math.min(1.5, Math.sqrt(vx * vx + vy * vy) / 152));
 					const px = 12 * s, py = 152 * stretch;
@@ -526,55 +593,60 @@ const face = {
 				if (dx || dy) render.drawText(string, font, white, x + dx, y + dy);
 		render.drawText(string, font, render.makeColor(0, 0, 0), x, y);
 	},
+	// Prepares every image first and paints second, to keep the painting short.
 	drawCharging() {
 		this.loadPetals();
-		if (this.petals.length) {
-			const s = render.width / 260, CX = render.width >> 1, CY = render.height >> 1;
-			const px = 60 * s >> 1, py = 130 * s | 0, t = this.chargeTick;
-			let solid = null, at = 0;
-			const petal = pos => {                  // a full petal
-				const angle = (1 - pos) * (Math.PI / 6);
-				solid ??= this.petals[0].clone().scale(s, s);
-				solid.rotate(angle - at, px, py);
-				at = angle;
-				render.begin(); render.drawDCI(solid, CX - px, CY - py); render.end();
-			};
-			const moving = (slot, w, pos) => {      // one growing or falling
-				const p = w * s >> 1;
-				const image = this.turned(this.art(slot), (1 - pos) * (Math.PI / 6), p, py, s, s);
-				if (!image) return;
-				render.begin(); render.drawDCI(image, CX - p, CY - py); render.end();
-			};
-			if (t < 36) {
-				// Flourish: one lap, 3 ticks per petal. The front petal grows, two
-				// follow it, and the fourth back falls.
-				const lead = (t / 3) | 0, frame = t % 3, posOf = i => (i + 12) % 12 + 1;
-				petal(posOf(lead - 1));
-				petal(posOf(lead - 2));
-				moving(6 + frame, 50 + frame, posOf(lead));
-				moving(3 + frame, 63 + frame, posOf(lead - 3));
-			}
-			else {
-				// Fill to the level (0% = top petal, 50% = 6 o'clock, 100% = all 12),
-				// then pulse the last petal.
-				const level = Math.max(1, Math.min(12, Math.round(this.percent * 0.11) + 1));
-				const full = this.percent >= 100, step = 1 + ((t - 36) / 3 | 0);
-				const last = full ? 12 : Math.min(step, level);
-				for (let pos = 1; pos <= (full ? 12 : last - 1); pos++) petal(pos);
-				if (!full) {
-					const frame = step < level ? (t - 36) % 3 : [0, 1, 2, 1][t & 3];
-					moving(6 + frame, 50 + frame, last);
-				}
-			}
+		const s = render.width / 260, CX = render.width >> 1, CY = render.height >> 1;
+		const py = 130 * s | 0, t = this.chargeTick, full = [], moves = [];
+		if (t < 36) {
+			// Flourish: one lap, 3 ticks per petal. The front petal grows, two
+			// follow it, and the fourth back falls.
+			const lead = (t / 3) | 0, frame = t % 3;
+			this.moving = [];                       // each is only used once here
+			full.push((lead + 11) % 12 + 1, (lead + 10) % 12 + 1);
+			moves.push(this.moved(frame, lead + 1), this.moved(3 + frame, (lead + 9) % 12 + 1));
 		}
-		const i = this.faces.length > 1 ? (this.chargeTick >> 2) & 1 : 0;
-		if (this.faces[i]) {
-			const s = render.width / 260;
-			render.begin();
-			render.drawDCI(this.faces[i], (render.width >> 1) - (104 * s >> 1),
-				(render.height >> 1) - ((106 + i) * s >> 1));
-			render.end();
+		else {
+			if (this.still) this.still.length = 3;  // nothing falls from here on
+			// Fill to the level (0% = top petal, 50% = 6 o'clock, 100% = all 12),
+			// then pulse the last petal.
+			const level = Math.max(1, Math.min(12, Math.round(this.percent * 0.11) + 1));
+			const step = 1 + ((t - 36) / 3 | 0), last = this.percent >= 100 ? 13 : Math.min(step, level);
+			for (let pos = 1; pos < last; pos++) full.push(pos);
+			if (last < 13) moves.push(this.moved(step < level ? (t - 36) % 3 : [0, 1, 2, 1][t & 3], last));
 		}
+		// Full petals: 3 copies, each only ever turned by quarter turns (exact).
+		if (this.petals.length) for (let k = 0; k < 3; k++) {
+			this.spun[k] ??= this.turned(this.petals[0], -k * (Math.PI / 6), 60 * s >> 1, py, s, s);
+			this.spunAt[k] ??= 0;
+		}
+		const face = this.faces[this.faces.length > 1 ? (t >> 2) & 1 : 0];
+
+		this.drawBackground();
+		render.begin();
+		for (let i = 0; i < full.length; i++) {
+			const k = (full[i] - 1) % 3, quarter = (full[i] - 1) / 3 | 0, image = this.spun[k];
+			if (!image) continue;
+			image.rotate((this.spunAt[k] - quarter) * (Math.PI / 2), 60 * s >> 1, py);
+			this.spunAt[k] = quarter;
+			render.drawDCI(image, CX - (60 * s >> 1), CY - py);
+		}
+		for (let i = 0; i < moves.length; i++)
+			if (moves[i].image) render.drawDCI(moves[i].image, CX - moves[i].px, CY - py);
+		if (face) render.drawDCI(face, CX - (104 * s >> 1), CY - ((106 + ((t >> 2) & 1)) * s >> 1));
+		render.end();
+	},
+	// Growing (0-2) or falling (3-5) petal image i, turned to a position.
+	moved(i, pos) {
+		let move = this.moving[i];
+		if (move?.pos !== pos || !move.image) {
+			const s = render.width / 260, px = (i < 3 ? 50 + i : 60 + i) * s >> 1;
+			move = this.moving[i] = {
+				pos, px,
+				image: this.turned(this.still?.[i], (1 - pos) * (Math.PI / 6), px, 130 * s | 0, s, s)
+			};
+		}
+		return move;
 	},
 
 	// ── Startup ─────────────────────────────────────────────────
@@ -589,8 +661,11 @@ const face = {
 		this.hour = this.date.getHours();
 		const shown = saved("flowerState")?.shown;
 		this.shown = typeof shown === "number" ? shown % 24 : this.hour;
-		if (Date.now() - Number(localStorage.getItem("weatherTime")) < 3600000)
+		// Show the last weather (up to 3 hours old) until the update arrives.
+		if (Date.now() - Number(localStorage.getItem("weatherTime")) < 10800000)
 			this.weather = saved("weather");
+		const place = saved("place");
+		if (typeof place?.lat === "number" && typeof place.lon === "number") this.place = place;
 
 		// Saved ids are trusted only if three known images are where they should be.
 		const ids = saved("resmap2");
@@ -629,7 +704,7 @@ const face = {
 
 		this.loadFace();
 		this.draw();
-		this.locate();
+		this.refresh();
 
 		// The battery reports only changes, so ask once for how things are now.
 		let now;
@@ -644,9 +719,11 @@ const face = {
 				this.hour = hour;
 				if (this.animLeft) this.catchUp();      // they're looking right now
 			}
-			this.draw(event);
+			if (this.charging) this.date = event.date;   // its own timer draws
+			else this.draw(event);
 		});
-		watch.addEventListener("hourchange", () => this.locate());
+		watch.addEventListener("hourchange", () => this.refresh());
+		watch.addEventListener("connected", () => this.refresh());
 		watch.addEventListener("didFocus", () => this.look());
 	}
 };
