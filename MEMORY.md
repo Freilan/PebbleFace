@@ -1,0 +1,37 @@
+# Memory guide
+
+The Round 2 (Gabbro) gives an Alloy app about 118 KB. Everything shares it:
+
+| | June `main` | Now |
+|---|---|---|
+| Object pool (`.slot`) | 40.0 KB | 32.0 KB |
+| String/array pool (`.chunk`) | 14.0 KB | 16.0 KB |
+| The compiled script and font | ~22 KB | ~16 KB |
+| Artwork and buffers, at the busiest moment | ~34 KB | ~29 KB |
+| **Left over** | **~7 KB** | **~24 KB** |
+
+Estimates from running this script in Moddable's own JS engine on a computer,
+calibrated against June's on-watch logs. Not yet confirmed on a watch.
+
+## Rules
+
+- **Object pool too small: the face dies at launch.** The script needs about 16 KB
+  of it and the system 7-9 KB more.
+- **Pools too big: the artwork runs out.** Drawings get skipped, then things fail.
+- Every module-level `const`/`let`/function costs objects, and costs again for each
+  function that uses it. Keep state on `face` and tuning numbers inline.
+- Images are freed only by the garbage collector, which can't see their size.
+  Load each one once, keep it, and never open many in one timer job. (Opening all
+  61 at once takes ~125 KB. That was the June "Yoshi" crash, not the pool size.)
+- Never keep re-rotating one copy of an image by angles other than 90 degrees:
+  rounding shrinks it. Start again from the original.
+
+## Checking on a watch
+
+With `.flags = 1` in `src/c/mdbl.c`, the app log prints a line of numbers each
+second while logs are open; the `instruments key` line names them. Look for
+**Slot used** against **Slot available**, and **App bytes free** (called **System
+bytes free** on older firmware). Healthy is 4 KB or more spare in each. Set
+`.flags = 0` for release.
+
+Needs PebbleOS 4.21 or later: 4.17-4.20 ignored the pool sizes (firmware bug).
