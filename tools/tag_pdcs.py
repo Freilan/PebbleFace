@@ -4,16 +4,21 @@
 The Pebble build assigns resource ids in an order that is NOT deterministic
 across builds, and the FFI id table is not available on all firmware. The
 watchface therefore identifies resources at runtime by their viewbox
-(width, height), which must be UNIQUE per file. This script rewrites only
-the two viewbox int16s in each PDC header — the draw commands (the art)
-are untouched; the only visual effect is centering shifts of <= ~2px.
+(width, height), which must be UNIQUE per file. This script stamps that
+viewbox — the draw commands (the art) are untouched; the only visual effect
+is centering shifts of <= ~2px.
+
+It also repacks each still image (PDCI) as a one-frame sequence (PDCS), which
+draws identically. PebbleOS 4.17+ never frees a still image once JS has opened
+it, so the first launch, which opens all 61, ran out of memory. Sequences are
+freed normally.
 
 RUN THIS AFTER ADDING OR REPLACING ANY .pdc — exported art usually comes
 out at the natural canvas size and will collide with its siblings.
 
 Usage: python3 tools/tag_pdcs.py [resources/data]
 
-KEEP THE TABLE IN SYNC with the FP table in src/embeddedjs/main.js.
+KEEP THE TABLE IN SYNC with slotOf() in src/embeddedjs/main.js.
 """
 import struct, sys, os
 
@@ -60,16 +65,23 @@ for _c in range(4):
         TAGS[f"{_YOSHI_PREFIX[_c]}YoshiHead-{_YOSHI_DIRS[_d]}.pdc"] = (145 + _c, 145 + _d)
 
 def tag(path, w, h):
-    data = bytearray(open(path, "rb").read())
-    assert data[:4] == b"PDCI", f"{path}: not a PDC image"
-    size = struct.unpack_from("<I", data, 4)[0]
-    assert 8 + size == len(data), f"{path}: bad size field"
-    ow, oh = struct.unpack_from("<hh", data, 10)
-    if (ow, oh) == (w, h):
+    old = open(path, "rb").read()
+    magic, size = old[:4], struct.unpack_from("<I", old, 4)[0]
+    assert magic in (b"PDCI", b"PDCS"), f"{path}: not a PDC file"
+    assert 8 + size == len(old), f"{path}: bad size field"
+    version, reserved, ow, oh = struct.unpack_from("<BBhh", old, 8)
+    if magic == b"PDCI":
+        frame = struct.pack("<H", 1000) + old[14:]       # duration (ms), draw commands
+    else:
+        assert struct.unpack_from("<H", old, 16)[0] == 1, f"{path}: more than one frame"
+        frame = old[18:]
+    # version, reserved, viewbox, play count, frame count
+    body = struct.pack("<BBhhHH", version, reserved, w, h, 1, 1) + frame
+    new = b"PDCS" + struct.pack("<I", len(body)) + body
+    if new == old:
         return False
-    struct.pack_into("<hh", data, 10, w, h)
-    open(path, "wb").write(data)
-    print(f"{os.path.basename(path)}: {ow}x{oh} -> {w}x{h}")
+    open(path, "wb").write(new)
+    print(f"{os.path.basename(path)}: {ow}x{oh} -> {w}x{h}" + (" (repacked)" if magic == b"PDCI" else ""))
     return True
 
 def main():
@@ -83,7 +95,7 @@ def main():
             print(f"MISSING: {name}")
             continue
         changed += tag(path, w, h)
-    print(f"{changed} file(s) retagged; all fingerprints unique.")
+    print(f"{changed} file(s) updated; all fingerprints unique.")
 
 if __name__ == "__main__":
     main()

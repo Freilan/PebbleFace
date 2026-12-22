@@ -71,7 +71,9 @@ const face = {
 
 	// ── Resources ───────────────────────────────────────────────
 	// The build shuffles resource ids, so art is identified by its viewbox size,
-	// stamped by tools/tag_pdcs.py. KEEP IN SYNC WITH THAT SCRIPT. Slots:
+	// stamped by tools/tag_pdcs.py. KEEP IN SYNC WITH THAT SCRIPT, which also packs
+	// each image as a one-frame SEQUENCE: PebbleOS 4.17+ never frees a
+	// PebbleDrawCommandImage once opened, but it does free these. Slots:
 	//   0-2 petal   3-5 petal_fall   6-8 petal_grow   9-20 faces (6 sets x 2)
 	//   21 bee   22-27 weather (cloudy, pcloudy, clear, rain, snow, storm)
 	//   28-59 Yoshi heads (4 colors x 8 directions)   60 tongue
@@ -90,7 +92,7 @@ const face = {
 		const id = this.res[slot];
 		if (!id) return null;
 		let image;
-		try { image = new Poco.PebbleDrawCommandImage(id); } catch { return null; }
+		try { image = new Poco.PebbleDrawCommandSequence(id); } catch { return null; }
 		if (this.slotOf(image) === slot) return image;
 		this.scan();              // saved ids are from an older build: look again
 		return null;
@@ -109,8 +111,8 @@ const face = {
 	save(key, value) {
 		try { localStorage.setItem(key, JSON.stringify(value)); } catch { }
 	},
-	// First launch of a new build: open every resource once to learn the ids.
-	// 3 per timer job; an image can only be freed after the job that opened it.
+	// First launch of a new build: open every resource once to learn the ids,
+	// 3 per timer job.
 	scan() {
 		if (this.scanned) return;
 		this.scanned = true;
@@ -121,7 +123,7 @@ const face = {
 			// the last batch. (One ask larger than the pool would abort the app.)
 			for (let i = 0; i < 24; i++) new ArrayBuffer(1024);
 			for (let n = 0; n < 3 && id <= 62; n++, id++) {     // 61 images + the menu icon
-				try { found[this.slotOf(new Poco.PebbleDrawCommandImage(id))] = id; } catch { }
+				try { found[this.slotOf(new Poco.PebbleDrawCommandSequence(id))] = id; } catch { }
 			}
 			if (id <= 62) {
 				Timer.set(step);

@@ -7,8 +7,10 @@ The Round 2 (Gabbro) gives an Alloy app about 118 KB. Everything shares it:
 | Object pool (`.slot`) | 40.0 KB | 32.0 KB |
 | String/array pool (`.chunk`) | 14.0 KB | 16.0 KB |
 | The compiled script and font | ~22 KB | ~16 KB |
-| Artwork and buffers, at the busiest moment | ~34 KB | ~29 KB |
+| Artwork and buffers, at the busiest moment | ~34 KB* | ~29 KB |
 | **Left over** | **~7 KB** | **~24 KB** |
+
+\* Before the PebbleOS 4.17 problem described below, which takes it past 125 KB.
 
 Estimates from running this script in Moddable's own JS engine on a computer,
 calibrated against June's on-watch logs. Not yet confirmed on a watch.
@@ -20,9 +22,12 @@ calibrated against June's on-watch logs. Not yet confirmed on a watch.
 - **Pools too big: the artwork runs out.** Drawings get skipped, then things fail.
 - Every module-level `const`/`let`/function costs objects, and costs again for each
   function that uses it. Keep state on `face` and tuning numbers inline.
-- Images are freed only by the garbage collector, which can't see their size.
-  Load each one once, keep it, and never open many in one timer job. (Opening all
-  61 at once takes ~125 KB. That was the June "Yoshi" crash, not the pool size.)
+- **Open art with `PebbleDrawCommandSequence`, never `PebbleDrawCommandImage`.**
+  PebbleOS 4.17+ never frees an Image once JS has opened it, because Image keeps a
+  `WeakRef` that the engine only lets go of when a job ends, and jobs no longer
+  end. Opening all 61 takes ~125 KB. `tools/tag_pdcs.py` repacks new art.
+- Art is freed only by the garbage collector, which can't see its size. Load each
+  piece once, keep it, and never open many in one timer job.
 - Never keep re-rotating one copy of an image by angles other than 90 degrees:
   rounding shrinks it. Start again from the original.
 
