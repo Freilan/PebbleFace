@@ -66,7 +66,7 @@ const face = {
 	// Charging.
 	charging: false, percent: 0, chargeTick: 0, chargeTimer: null,
 	still: null,      // the growing (0-2) and falling (3-5) petal images
-	moving: [],       // each one turned to where it is now: { pos, image }
+	moving: [],       // each one turned to where it is now: { pos, px, image }
 
 	// Sensor/message instances: must stay referenced or the GC unsubscribes them.
 	accel: null, battery: null, channel: null,
@@ -174,7 +174,7 @@ const face = {
 	// a menu, plays ~8s of animation and any petal changes missed since last time.
 	look() {
 		if (this.charging) return;
-		this.animLeft = 32;
+		this.animLeft = 32 + (this.animLeft & 7);   // finish the hour petal's loop first
 		this.animTimer ??= Timer.repeat(() => {
 			this.tick++;
 			if (--this.animLeft <= 0) {
@@ -199,6 +199,7 @@ const face = {
 			this.shown = (this.hour + 18) % 24;
 			this.loadFace();
 		}
+		this.moving = [];                           // the hour petal moves on
 		for (let i = 1; i <= gap; i++) {
 			const h = (this.shown + i) % 24, grow = h > 0 && h <= 12;
 			this.plan.push({
@@ -234,7 +235,11 @@ const face = {
 				((step.grow ? 50 : 63) + frame) * s >> 1, 130 * s | 0, s, s);
 		}
 		playing = playing && this.plan.some(step => step.frame !== 3);
-		if (!playing) this.endCascade();
+		if (!playing) {
+			this.endCascade();
+			// Then show the new hour's petal for a full 8s, after a short rest.
+			if (this.animLeft) this.animLeft = 36;
+		}
 		this.draw();
 		new ArrayBuffer(2048);                      // keep the GC running
 	},
@@ -242,6 +247,17 @@ const face = {
 		Timer.clear(this.planTimer);
 		this.planTimer = null;
 		this.plan = [];
+	},
+
+	// 11 AM and 1 PM have the same 11 petals, so the current hour's own petal says
+	// which it is. While animating it loops every 8 ticks (2s): in the AM it falls
+	// away, in the PM (from noon) it grows in, then it rests. Returns what to draw
+	// at its position (no image: nothing), or null for the usual petal.
+	hourPetal() {
+		const h = this.shown, t = -this.animLeft & 7;
+		if (!h || !t || t > 4 || this.planTimer) return null;    // midnight has no petal
+		const pos = h < 12 ? h + 1 : h - 11, i = h < 12 ? t + 2 : t - 2;
+		return i < 0 || i > 5 ? { pos } : this.moved(i, pos);
 	},
 
 	// ── Charging ────────────────────────────────────────────────
@@ -252,6 +268,7 @@ const face = {
 		this.spun = [];
 		this.spunAt = [];
 		this.spunBase = -1;
+		this.moving = [];
 		if (on) {
 			if (this.animTimer) Timer.clear(this.animTimer);
 			this.animTimer = null;
@@ -272,7 +289,6 @@ const face = {
 		else {
 			if (this.chargeTimer) Timer.clear(this.chargeTimer);
 			this.chargeTimer = this.still = null;
-			this.moving = [];
 			this.petals = [];
 			this.clean();
 		}
@@ -339,8 +355,9 @@ const face = {
 		try {
 			if (this.charging) this.drawCharging();
 			else {
+				const move = this.hourPetal();      // may load art, so before painting
 				this.drawBackground();
-				this.drawPetals();
+				this.drawPetals(move);
 				render.begin();
 				this.drawCenter();
 				this.drawInfo();
@@ -385,7 +402,7 @@ const face = {
 			this.petals.push(image);
 		}
 	},
-	drawPetals() {
+	drawPetals(move) {
 		this.loadPetals();
 		if (!this.petals.length) return;
 		const s = render.width / 260, CX = render.width >> 1, CY = render.height >> 1;
@@ -410,6 +427,14 @@ const face = {
 				if (step.grow && step.pos === pos && step.frame >= 0 && step.frame < 3) growing = true;
 			}
 			if (growing) continue;
+			if (pos === move?.pos) {
+				if (move.image) {
+					render.begin();
+					render.drawDCI(move.image, CX - move.px, CY - py);
+					render.end();
+				}
+				continue;
+			}
 			const i = (base + pos) % 3, angle = (1 - pos) * (Math.PI / 6), px = (60 + i) * s >> 1;
 			if (!this.spun[i]) {
 				this.spun[i] = this.petals[i].clone().scale(s, s);
@@ -598,14 +623,15 @@ const face = {
 		if (face) render.drawDCI(face, CX - (104 * s >> 1), CY - ((106 + ((t >> 2) & 1)) * s >> 1));
 		render.end();
 	},
-	// Growing (0-2) or falling (3-5) petal image i, turned to a position.
+	// Growing (0-2) or falling (3-5) petal image i, turned to a position. Charging
+	// has them all open already.
 	moved(i, pos) {
 		let move = this.moving[i];
 		if (move?.pos !== pos || !move.image) {
 			const s = render.width / 260, px = (i < 3 ? 50 + i : 60 + i) * s >> 1;
 			move = this.moving[i] = {
 				pos, px,
-				image: this.turned(this.still?.[i], (1 - pos) * (Math.PI / 6), px, 130 * s | 0, s, s)
+				image: this.turned(this.still ? this.still[i] : this.art(i < 3 ? 6 + i : i), (1 - pos) * (Math.PI / 6), px, 130 * s | 0, s, s)
 			};
 		}
 		return move;
