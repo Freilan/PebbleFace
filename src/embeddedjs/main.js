@@ -38,7 +38,7 @@ const face = {
 	date: new Date,
 	hour: 0,          // the real hour, 0..23
 	shown: 0,         // the hour the FLOWER displays: catches up when you look
-	weather: null,    // { c: tenths of a degree C, code: WMO weather code }
+	weather: null,    // { c: tenths of a degree C, code: WMO weather code, +100 at night }
 	weatherAt: 0,     // when it arrived
 	wantWeather: true,
 
@@ -79,6 +79,7 @@ const face = {
 	//   0-2 petal   3-5 petal_fall   6-8 petal_grow   9-20 faces (6 sets x 2)
 	//   21 bee   22-27 weather (cloudy, pcloudy, clear, rain, snow, storm)
 	//   28-59 Yoshi heads (4 colors x 8 directions)   60 tongue shaft   61 its ball
+	//   62-66 more weather (clear night, pcloudy night, drizzle, foggy, sleet)
 	slotOf(image) {
 		const w = image.width, h = image.height;
 		if (h === 130) return w >= 60 ? w - 60 : w - 44;
@@ -88,8 +89,8 @@ const face = {
 		if (h === 25) return 61;
 		if (h === 50) return 21;
 		if (h === 30) return 22;
-		if (h === 41) return 25;
-		return w === 45 ? 23 : w === 40 ? 24 : w === 41 ? 26 : 27;
+		if (h === 41) return w === 40 ? 25 : 64;
+		return [24, 26, 27, 62, 66, 23, 63, 65][w - 40];
 	},
 	art(slot) {
 		const id = this.res[slot];
@@ -124,14 +125,14 @@ const face = {
 	scan() {
 		if (this.scanned) return;
 		this.scanned = true;
-		const found = new Uint8Array(62);
+		const found = new Uint8Array(67);
 		let id = 1;
 		const step = () => {
 			this.clean();
-			for (let n = 0; n < 3 && id <= 63; n++, id++) {     // 62 images + the menu icon
+			for (let n = 0; n < 3 && id <= 68; n++, id++) {     // 67 images + the menu icon
 				try { found[this.slotOf(new Poco.PebbleDrawCommandSequence(id))] = id; } catch { }
 			}
-			if (id <= 63) {
+			if (id <= 68) {
 				Timer.set(step);
 				return;
 			}
@@ -518,16 +519,21 @@ const face = {
 			for (let i = 0; i < 4; i++)
 				render.fillRectangle(white, dx9 + (i & 1 ? 7 : 1), y + (i & 2 ? 8 : 2), 1, 1);
 			if (this.weather && this.res) {
-				// WMO codes: 0 clear, 1-2 some cloud, 3-48 overcast and fog, 51-67 drizzle
-				// and rain, 71-77 snow, 80-82 rain showers, 85-86 snow showers, 95+ storms.
-				const code = this.weather.code;
-				const key = code === 0 ? 2 : code <= 2 ? 1 : code <= 48 ? 0 : code <= 67 ? 3
-					: code <= 77 ? 4 : code <= 82 ? 3 : code <= 86 ? 4 : 5;
-				if (key !== this.iconKey) {
-					this.icon = this.fit(this.art(22 + key));
-					this.iconKey = this.icon ? key : -1;
+				// WMO codes: 0 clear, 1-2 some cloud, 3 overcast, 45-48 fog, 51-55 drizzle,
+				// 56-57 and 66-67 freezing rain (sleet), 61-65 rain, 71-77 snow, 80-82 rain
+				// showers, 85-86 snow showers, 95+ storms. The phone adds 100 at night.
+				const night = this.weather.code >= 100, code = this.weather.code % 100;
+				const slot = code === 0 ? (night ? 62 : 24) : code <= 2 ? (night ? 63 : 23)
+					: code === 3 ? 22 : code <= 48 ? 65 : code <= 55 ? 64 : code <= 57 ? 66
+					: code <= 65 ? 25 : code <= 67 ? 66 : code <= 77 ? 26 : code <= 82 ? 25
+					: code <= 86 ? 26 : 27;
+				if (slot !== this.iconKey) {
+					this.icon = this.fit(this.art(slot));
+					this.iconKey = this.icon ? slot : -1;
 				}
-				const iw = [40, 45, 40, 40, 41, 42][key] * s, ih = [30, 40, 40, 41, 40, 40][key] * s;
+				// The size it was drawn at (its viewbox is a tag, see slotOf).
+				const iw = (slot === 23 || slot === 63 || slot === 65 ? 45 : 40) * s;
+				const ih = (slot === 22 ? 30 : 40) * s;
 				if (this.icon) {
 					if (round) render.drawDCI(this.icon, CX + r - (iw >> 1) + out, CY - (ih >> 1));
 					else render.drawDCI(this.icon, W - 10 - (iw | 0), 10);
@@ -626,7 +632,7 @@ const face = {
 
 		// Saved ids are trusted only if three known images are where they should be.
 		const ids = saved("resmap2");
-		if (ids?.length === 62) {
+		if (ids?.length === 67) {
 			this.res = Uint8Array.from(ids);
 			if (!(this.art(0) && this.art(9) && this.art(21))) this.res = null;
 		}

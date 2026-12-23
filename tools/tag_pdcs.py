@@ -43,12 +43,20 @@ TAGS = {
     "face_4_3_1.pdc":   (108, 106), "face_4_3_2.pdc":   (108, 107),
     "face_2_1_1.pdc":   (109, 106), "face_2_1_2.pdc":   (109, 107),
     "bee.pdc":          (50, 50),
-    "icon_cloudy.pdc":  (40, 30),    # natural
-    "icon_pcloudy.pdc": (45, 40),    # natural
-    "icon_clear.pdc":   (40, 40),    # natural
-    "icon_rain.pdc":    (40, 41),    # natural 40x40 — clear owns it
-    "icon_snow.pdc":    (41, 40),    # natural 40x40
-    "icon_storm.pdc":   (42, 40),    # natural
+    # Weather: the watchface centers these by their natural size (45x40 for
+    # partly cloudy and fog, 40x30 for cloudy, 40x40 for the rest), so a tag a
+    # few px larger doesn't move them.
+    "icon_cloudy.pdc":  (40, 30),
+    "icon_clear.pdc":   (40, 40),
+    "icon_snow.pdc":    (41, 40),
+    "icon_storm.pdc":   (42, 40),
+    "icon_clear_night.pdc":   (43, 40),
+    "icon_sleet.pdc":   (44, 40),
+    "icon_pcloudy.pdc": (45, 40),
+    "icon_pcloudy_night.pdc": (46, 40),
+    "icon_foggy.pdc":   (47, 40),
+    "icon_rain.pdc":    (40, 41),
+    "icon_drizzle.pdc": (41, 41),
     # Yoshi's tongue is two pieces: the shaft is stretched, the ball never is.
     # (Tongue.pdc is the original one-piece drawing; it isn't used.)
     "Tongue_Shaft.pdc": (25, 152),   # width 25 is unique on its own

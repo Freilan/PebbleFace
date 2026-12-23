@@ -68,6 +68,36 @@
                     "type": "raw"
                 },
                 {
+                    "file": "data/icon_clear_night.pdc",
+                    "name": "WX_CLEAR_NIGHT",
+                    "targetPlatforms": null,
+                    "type": "raw"
+                },
+                {
+                    "file": "data/icon_pcloudy_night.pdc",
+                    "name": "WX_PCLOUDY_NIGHT",
+                    "targetPlatforms": null,
+                    "type": "raw"
+                },
+                {
+                    "file": "data/icon_drizzle.pdc",
+                    "name": "WX_DRIZZLE",
+                    "targetPlatforms": null,
+                    "type": "raw"
+                },
+                {
+                    "file": "data/icon_foggy.pdc",
+                    "name": "WX_FOGGY",
+                    "targetPlatforms": null,
+                    "type": "raw"
+                },
+                {
+                    "file": "data/icon_sleet.pdc",
+                    "name": "WX_SLEET",
+                    "targetPlatforms": null,
+                    "type": "raw"
+                },
+                {
                     "file": "data/petal_1.pdc",
                     "name": "PETAL_1",
                     "targetPlatforms": null,

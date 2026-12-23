@@ -1,5 +1,6 @@
 // Weather, phone side. The watch asks (WeatherRequest) and gets one small
-// message back: WeatherTemp in tenths of a degree C, and WeatherCode (WMO).
+// message back: WeatherTemp in tenths of a degree C, and WeatherCode (WMO,
+// plus 100 at night so the watch can show the moon).
 //
 // Why here and not on the watch: watch-side location goes through the phone's
 // continuous tracking, which can take minutes and ignores maximumAge. The
@@ -38,7 +39,7 @@ function fetchReport(place, done) {
     var now = null;
     try { now = JSON.parse(xhr.responseText).current; } catch (e) {}
     if (now && typeof now.temperature_2m === 'number' && typeof now.weather_code === 'number')
-      finish({ temp: Math.round(now.temperature_2m * 10), code: now.weather_code, time: Date.now() });
+      finish({ temp: Math.round(now.temperature_2m * 10), code: now.weather_code + (now.is_day === 0 ? 100 : 0), time: Date.now() });
     else {
       console.log('weather: bad answer, status ' + xhr.status);
       finish(null);
@@ -50,7 +51,7 @@ function fetchReport(place, done) {
   };
   setTimeout(function () { finish(null); }, 20000);
   xhr.open('GET', 'https://api.open-meteo.com/v1/forecast?latitude=' + place.lat +
-    '&longitude=' + place.lon + '&current=temperature_2m,weather_code', true);
+    '&longitude=' + place.lon + '&current=temperature_2m,weather_code,is_day', true);
   xhr.send();
 }
 
