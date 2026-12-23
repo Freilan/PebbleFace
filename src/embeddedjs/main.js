@@ -85,7 +85,7 @@ const face = {
 		if (h === 106 || h === 107) return 9 + (w - 104) * 2 + h - 106;
 		if (w >= 145) return 28 + (w - 145) * 8 + h - 145;
 		if (h === 152) return 60;
-		if (h === 31) return 61;
+		if (h === 25) return 61;
 		if (h === 50) return 21;
 		if (h === 30) return 22;
 		if (h === 41) return 25;
@@ -450,9 +450,9 @@ const face = {
 					const mouth = Math.round(52 * s), reach = Math.round(132 * s), px = Math.round(12 * s);
 					const vx = reach * Math.sin(angle), vy = -reach * Math.cos(angle) - mouth;
 					const turn = -Math.atan2(vx, -vy);
-					// Both turn about the mouth, so they stay in line. The shaft stops 20px
-					// short of the tip, hidden under the ball's neck.
-					const tip = Math.round(Math.sqrt(vx * vx + vy * vy)), end = tip - Math.round(20 * s);
+					// Both turn about the mouth, so they stay in line. The shaft stops 14px
+					// short of the tip, hidden under the ball.
+					const tip = Math.round(Math.sqrt(vx * vx + vy * vy)), end = tip - Math.round(14 * s);
 					this.tongue = this.turned(shaft, turn, px, end, s, end / 152);
 					this.ball = this.turned(ball, turn, px, tip, s, s);
 					this.tongueX = CX - px;

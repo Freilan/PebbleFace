@@ -52,7 +52,7 @@ TAGS = {
     # Yoshi's tongue is two pieces: the shaft is stretched, the ball never is.
     # (Tongue.pdc is the original one-piece drawing; it isn't used.)
     "Tongue_Shaft.pdc": (25, 152),   # width 25 is unique on its own
-    "Tongue_Ball.pdc":  (25, 31),
+    "Tongue_Ball.pdc":  (25, 25),
 }
 
 # Yoshi heads: 32 files, all naturally 145x145, so they MUST be tagged apart.
