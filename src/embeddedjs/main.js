@@ -440,17 +440,19 @@ const face = {
 				this.headKey = this.head ? key : -1;
 			}
 			// Tongue: rooted at the mouth (52px below center), its ball on the
-			// minute mark 128px from the CENTER (the edge is 130), stretched to reach it.
+			// minute mark and touching the edge of the screen, stretched to reach it.
+			// The edge is 130px from the CENTER; aiming at 132 makes up for rounding,
+			// so that no background shows past the tip at any minute.
 			if (minute !== this.tongueAt) {
 				const image = this.art(60);
 				if (image) {
-					const pivot = Math.round(52 * s), reach = Math.round(128 * s);
+					const pivot = Math.round(52 * s), reach = Math.round(132 * s);
 					const vx = reach * Math.sin(angle), vy = -reach * Math.cos(angle) - pivot;
 					const stretch = Math.max(0.3, Math.min(1.5, Math.sqrt(vx * vx + vy * vy) / 152));
 					const px = 12 * s, py = 152 * stretch;
 					this.tongue = this.turned(image, -Math.atan2(vx, -vy), px, py, s, stretch);
-					this.tongueX = CX - px;
-					this.tongueY = CY + pivot - py;
+					this.tongueX = Math.round(CX - px);
+					this.tongueY = Math.round(CY + pivot - py);
 					this.tongueAt = minute;
 				}
 			}
