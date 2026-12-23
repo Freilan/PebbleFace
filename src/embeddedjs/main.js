@@ -253,7 +253,7 @@ const face = {
 
 	// 11 AM and 1 PM have the same 11 petals, so the current hour's own petal says
 	// which it is. Standing still, it's folded. While animating it loops every 8
-	// ticks (2s): in the AM it falls away, in the PM (from noon) it grows in, then
+	// ticks (2s): in the AM it grows in, in the PM (from noon) it falls away, then
 	// it stays whole for a second. Returns what to draw at its position (no image:
 	// nothing), or null for the usual petal.
 	hourPetal() {
@@ -264,7 +264,7 @@ const face = {
 		let i = 6;
 		if (this.animLeft) {
 			if (!t || t > 4) return null;
-			i = am ? t + 2 : t - 2;
+			i = am ? t - 2 : t + 2;
 			if (i < 0 || i > 5) return { pos };
 		}
 		const move = this.moved(i, pos);
