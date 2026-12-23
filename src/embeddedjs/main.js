@@ -80,9 +80,10 @@ const face = {
 	//   21 bee   22-27 weather (cloudy, pcloudy, clear, rain, snow, storm)
 	//   28-59 Yoshi heads (4 colors x 8 directions)   60 tongue shaft   61 its ball
 	//   62-66 more weather (clear night, pcloudy night, drizzle, foggy, sleet)
+	//   67 petal_fold
 	slotOf(image) {
 		const w = image.width, h = image.height;
-		if (h === 130) return w >= 60 ? w - 60 : w - 44;
+		if (h === 130) return w >= 60 ? w - 60 : w === 53 ? 67 : w - 44;
 		if (h === 106 || h === 107) return 9 + (w - 104) * 2 + h - 106;
 		if (w >= 145) return 28 + (w - 145) * 8 + h - 145;
 		if (h === 152) return 60;
@@ -125,14 +126,14 @@ const face = {
 	scan() {
 		if (this.scanned) return;
 		this.scanned = true;
-		const found = new Uint8Array(67);
+		const found = new Uint8Array(68);
 		let id = 1;
 		const step = () => {
 			this.clean();
-			for (let n = 0; n < 3 && id <= 68; n++, id++) {     // 67 images + the menu icon
+			for (let n = 0; n < 3 && id <= 69; n++, id++) {     // 68 images + the menu icon
 				try { found[this.slotOf(new Poco.PebbleDrawCommandSequence(id))] = id; } catch { }
 			}
-			if (id <= 68) {
+			if (id <= 69) {
 				Timer.set(step);
 				return;
 			}
@@ -170,8 +171,8 @@ const face = {
 	},
 
 	// ── Animation ───────────────────────────────────────────────
-	// Idle is a still frame repainted each minute, with the hour's petal held
-	// partway (see hourPetal). A flick, or coming back from a menu, plays ~8s of
+	// Idle is a still frame repainted each minute, with the hour's petal
+	// folded (see hourPetal). A flick, or coming back from a menu, plays ~8s of
 	// animation and any petal changes missed since last time.
 	look() {
 		if (this.charging) return;
@@ -239,7 +240,7 @@ const face = {
 		if (!playing) {
 			this.endCascade();
 			// Then show the new hour's petal for a full 8s, starting whole.
-			if (this.animLeft) this.animLeft = this.shown < 12 ? 37 : 39;
+			if (this.animLeft) this.animLeft = 35;
 		}
 		this.draw();
 		new ArrayBuffer(2048);                      // keep the GC running
@@ -251,18 +252,21 @@ const face = {
 	},
 
 	// 11 AM and 1 PM have the same 11 petals, so the current hour's own petal says
-	// which it is. While animating it loops every 8 ticks (2s): in the AM it falls
-	// away, in the PM (from noon) it grows in, then it stays whole for a second.
-	// Standing still, it's held partway, which is also where the loop starts and
-	// ends: the 2nd falling image, or the 3rd growing one (the 2nd is so short that
-	// the date, the weather and Yoshi's head hide it). Returns what to draw at its
-	// position (no image: nothing), or null for the usual petal.
+	// which it is. Standing still, it's folded. While animating it loops every 8
+	// ticks (2s): in the AM it falls away, in the PM (from noon) it grows in, then
+	// it stays whole for a second. Returns what to draw at its position (no image:
+	// nothing), or null for the usual petal.
 	hourPetal() {
-		const h = this.shown, am = h < 12, t = (am ? 2 : 4) - this.animLeft & 7;
+		const h = this.shown, am = h < 12, t = -this.animLeft & 7;
 		// Midnight has no petal. A running cascade moves petals itself.
-		if (!h || !t || t > 4 || !this.res || this.planTimer) return null;
-		const pos = am ? h + 1 : h - 11, i = am ? t + 2 : t - 2;
-		if (i < 0 || i > 5) return { pos };
+		if (!h || !this.res || this.planTimer) return null;
+		const pos = am ? h + 1 : h - 11;
+		let i = 6;
+		if (this.animLeft) {
+			if (!t || t > 4) return null;
+			i = am ? t + 2 : t - 2;
+			if (i < 0 || i > 5) return { pos };
+		}
 		const move = this.moved(i, pos);
 		return move.image ? move : null;
 	},
@@ -630,15 +634,15 @@ const face = {
 		if (face) render.drawDCI(face, CX - (104 * s >> 1), CY - ((106 + ((t >> 2) & 1)) * s >> 1));
 		render.end();
 	},
-	// Growing (0-2) or falling (3-5) petal image i, turned to a position. Charging
-	// has them all open already.
+	// Growing (0-2), falling (3-5) or folded (6) petal image i, turned to a position.
+	// Charging has the ones it uses open already.
 	moved(i, pos) {
 		let move = this.moving[i];
 		if (move?.pos !== pos || !move.image) {
-			const s = render.width / 260, px = (i < 3 ? 50 + i : 60 + i) * s >> 1;
+			const s = render.width / 260, px = (i < 3 ? 50 + i : i < 6 ? 60 + i : 50) * s >> 1;
 			move = this.moving[i] = {
 				pos, px,
-				image: this.turned(this.still ? this.still[i] : this.art(i < 3 ? 6 + i : i), (1 - pos) * (Math.PI / 6), px, 130 * s | 0, s, s)
+				image: this.turned(this.still ? this.still[i] : this.art(i < 3 ? 6 + i : i < 6 ? i : 67), (1 - pos) * (Math.PI / 6), px, 130 * s | 0, s, s)
 			};
 		}
 		return move;
@@ -665,7 +669,7 @@ const face = {
 
 		// Saved ids are trusted only if three known images are where they should be.
 		const ids = saved("resmap2");
-		if (ids?.length === 67) {
+		if (ids?.length === 68) {
 			this.res = Uint8Array.from(ids);
 			if (!(this.art(0) && this.art(9) && this.art(21))) this.res = null;
 		}

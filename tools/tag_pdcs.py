@@ -35,6 +35,7 @@ TAGS = {
     "petal_grow_1.pdc": (50, 130),   # natural 50
     "petal_grow_2.pdc": (51, 130),
     "petal_grow_3.pdc": (52, 130),
+    "petal_fold.pdc":   (53, 130),   # natural 50x130: the current hour, standing still
     # faces: width = 104 + set (12_11=0 .. 2_1=5), height = 106 + frame
     "face_12_11_1.pdc": (104, 106), "face_12_11_2.pdc": (104, 107),
     "face_10_9_1.pdc":  (105, 106), "face_10_9_2.pdc":  (105, 107),

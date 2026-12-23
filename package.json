@@ -152,6 +152,12 @@
                     "type": "raw"
                 },
                 {
+                    "file": "data/petal_fold.pdc",
+                    "name": "PETAL_FOLD",
+                    "targetPlatforms": null,
+                    "type": "raw"
+                },
+                {
                     "file": "data/face_12_11_1.pdc",
                     "name": "FACE_12_11_1",
                     "targetPlatforms": null,
