@@ -474,7 +474,7 @@ const face = {
 		if (minute !== this.beeAt) {
 			const image = this.art(21);
 			if (image) {
-				const p = 50 * s >> 1, r = Math.round(render.width * 0.44);
+				const p = 50 * s >> 1, r = Math.round(116 * s);
 				this.bee = this.turned(image, Math.PI - angle, p, p, s, s);
 				this.beeX = Math.round(CX + r * Math.sin(angle)) - p;
 				this.beeY = Math.round(CY - r * Math.cos(angle)) - p;
