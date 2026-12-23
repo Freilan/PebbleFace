@@ -12,8 +12,11 @@ The Round 2 (Gabbro) gives an Alloy app about 118 KB. Everything shares it:
 
 \* Before the PebbleOS 4.17 problem described below, which takes it past 125 KB.
 
-Estimates from running this script in Moddable's own JS engine on a computer,
-calibrated against June's on-watch logs. Not yet confirmed on a watch.
+**Measured in the CloudPebble emulator (Dec 22, normal mode, at rest):** object pool
+14.7 of 32.7 KB used, string pool 5.8 of 16.4 KB, 35 KB of app heap free.
+
+The table is estimated from running this script in Moddable's own JS engine on a computer,
+calibrated against June's on-watch logs.
 
 ## Rules
 
@@ -31,6 +34,9 @@ calibrated against June's on-watch logs. Not yet confirmed on a watch.
 - **Load art before painting, never during it.** The system copies the screen when
   it is ready, even halfway through a frame, so slow painting shows up as missing
   petals or a smiley with no outline. Leave a rest between frames too.
+- **Don't use `Location` or `fetch()` on the watch.** Each sends its own messages to
+  the phone, and two at once crash the face ("output_begin failed"). The phone gets
+  the weather (`src/pkjs/weather.js`) and the watch sends only `WeatherRequest`.
 - Never keep re-rotating one copy of an image by angles other than 90 degrees:
   rounding shrinks it. Start again from the original.
 

@@ -14,7 +14,6 @@ import Poco from "commodetto/Poco";
 import parseBMF from "commodetto/parseBMF";
 import parseRLE from "commodetto/parseRLE";
 import Timer from "timer";
-import Location from "embedded:sensor/Location";
 import Accelerometer from "embedded:sensor/Accelerometer";
 import Battery from "embedded:sensor/Battery";
 import Message from "pebble/message";
@@ -39,11 +38,9 @@ const face = {
 	date: new Date,
 	hour: 0,          // the real hour, 0..23
 	shown: 0,         // the hour the FLOWER displays: catches up when you look
-	weather: null,    // { temp, desc }
-	place: null,      // { lat, lon }: where we last were
-	where: null,      // the Location request in flight, if any
-	asked: 0,         // when the weather request in flight was sent; 0 = none
-	retryTimer: null, retryIn: 30000,
+	weather: null,    // { c: tenths of a degree C, code: WMO weather code }
+	weatherAt: 0,     // when it arrived
+	wantWeather: true,
 
 	// Art slot -> resource id (see slotOf). null until known.
 	res: null,
@@ -297,7 +294,7 @@ const face = {
 
 	// ── Phone settings ──────────────────────────────────────────
 	applySettings(map) {
-		const set = this.set, had = set.useFahrenheit;
+		const set = this.set;
 		const get = (key, was) => map.has(key) ? Number(map.get(key)) : was;
 		set.bg  = get("BackgroundColor", set.bg)  & 0xFFFFFF;
 		set.dot = get("DotColor",        set.dot) & 0xFFFFFF;
@@ -308,7 +305,6 @@ const face = {
 		set.yoshiMode     = !!get("YoshiMode",       set.yoshiMode);
 		set.yoshiColor    = Math.max(0, Math.min(3, get("YoshiColor", set.yoshiColor) | 0));
 		this.save("settings", set);
-		if (had !== set.useFahrenheit) this.fetchWeather(true);   // in the new unit
 		// Keep only the art this mode uses.
 		if (set.yoshiMode) { this.bee = null; this.beeAt = -1; }
 		else { this.head = this.tongue = null; this.headKey = this.tongueAt = -1; }
@@ -317,76 +313,22 @@ const face = {
 	},
 
 	// ── Weather ─────────────────────────────────────────────────
-	// A GPS fix can take minutes, so don't wait for one: ask for the weather where
-	// we last were, and check the location alongside. Only a real move asks again.
-	refresh() {
-		if (watch.connected?.app === false) return;     // "connected" brings us back
-		if (this.place) this.fetchWeather();
-		this.locate();
-	},
-	// Only one Location may exist at a time, so skip if one is in flight.
-	locate() {
-		if (this.where) return;
-		const face = this;
+	// The phone does the work (src/pkjs/weather.js): it finds the location, gets
+	// the weather and sends one message back. Don't use Location or fetch() here:
+	// they send messages of their own, and two at once crash the face.
+	askWeather() {
+		this.wantWeather = true;
 		try {
-			this.where = new Location({
-				onSample() {
-					const at = this.sample(), was = face.place;
-					face.where = null;
-					try { this.close(); } catch { }
-					if (!at) return;
-					// 0.05 degrees is 2-3 miles.
-					if (was && Math.abs(was.lat - at.latitude) < 0.05 && Math.abs(was.lon - at.longitude) < 0.05) return;
-					face.place = { lat: Number(at.latitude.toFixed(2)), lon: Number(at.longitude.toFixed(2)) };
-					face.save("place", face.place);
-					face.fetchWeather(true);
-				},
-				onError() {
-					face.where = null;
-					try { this.close(); } catch { }
-					if (!face.place) face.retry();
-				}
-			});
-			// The phone's own recent fix (up to an hour old) is plenty for weather.
-			this.where.configure({ maximumAge: 3600000, timeout: 30000 });
-		} catch { this.where = null; }
+			this.channel.write(new Map([["WeatherRequest", 1]]));
+			this.wantWeather = false;
+		} catch { }                                 // phone not ready: onWritable asks then
 	},
-	async fetchWeather(force) {
-		// One request at a time, unless it got lost (5 minutes).
-		const asked = Date.now();
-		if (!this.place || (!force && asked - this.asked < 300000)) return;
-		this.asked = asked;
-		try {
-			// text() + JSON.parse: Response.json() threw on valid JSON in June's firmware.
-			const response = await fetch("http://api.open-meteo.com/v1/forecast"
-				+ "?latitude=" + this.place.lat + "&longitude=" + this.place.lon
-				+ "&current=temperature_2m,weather_code"
-				+ (this.set.useFahrenheit ? "&temperature_unit=fahrenheit" : ""));
-			const now = JSON.parse(await response.text()).current, code = now.weather_code;
-			if (asked !== this.asked) return;           // a newer request replaced this one
-			this.weather = {
-				temp: Math.round(now.temperature_2m),
-				desc: code === 0 ? "Clear" : code <= 2 ? "P. Cloudy" : code <= 48 ? "Cloudy"
-					: code <= 77 ? "Rain" : code <= 82 ? "Snow" : code <= 86 ? "Rain" : "Storm"
-			};
-			this.asked = 0;
-			this.retryIn = 30000;
-			this.save("weather", this.weather);
-			this.save("weatherTime", Date.now());
-			if (!this.animTimer && !this.planTimer && !this.charging) this.draw();
-		} catch {
-			if (asked === this.asked) this.asked = 0;
-			this.retry();
-		}
-	},
-	// Try again in 30 seconds, then 1 minute, 2, 4... up to 15.
-	retry() {
-		if (this.retryTimer) return;
-		this.retryTimer = Timer.set(() => {
-			this.retryTimer = null;
-			this.refresh();
-		}, this.retryIn);
-		this.retryIn = Math.min(this.retryIn * 2, 900000);
+	setWeather(map) {
+		this.weather = { c: Number(map.get("WeatherTemp")), code: Number(map.get("WeatherCode")) };
+		this.weatherAt = Date.now();
+		this.save("weather", this.weather);
+		this.save("weatherTime", this.weatherAt);
+		if (!this.animTimer && !this.planTimer && !this.charging) this.draw();
 	},
 
 	// ── Drawing ─────────────────────────────────────────────────
@@ -558,7 +500,8 @@ const face = {
 			}
 		}
 		if (set.showWeather) {
-			const temp = this.weather ? String(this.weather.temp) : "--";
+			const c = this.weather?.c;
+			const temp = this.weather ? String(Math.round(set.useFahrenheit ? c * 0.18 + 32 : c / 10)) : "--";
 			const w = render.getTextWidth(temp, font);
 			const x = round ? CX + dx - (w + 11 >> 1) + 5 + out : 10, y = round ? upY - half : 10;
 			this.text(temp, x, y);
@@ -570,13 +513,17 @@ const face = {
 			for (let i = 0; i < 4; i++)
 				render.fillRectangle(white, dx9 + (i & 1 ? 7 : 1), y + (i & 2 ? 8 : 2), 1, 1);
 			if (this.weather && this.res) {
-				const key = ["Cloudy", "P. Cloudy", "Clear", "Rain", "Snow", "Storm"].indexOf(this.weather.desc);
-				if (key >= 0 && key !== this.iconKey) {
+				// WMO codes: 0 clear, 1-2 some cloud, 3-48 overcast and fog, 51-67 drizzle
+				// and rain, 71-77 snow, 80-82 rain showers, 85-86 snow showers, 95+ storms.
+				const code = this.weather.code;
+				const key = code === 0 ? 2 : code <= 2 ? 1 : code <= 48 ? 0 : code <= 67 ? 3
+					: code <= 77 ? 4 : code <= 82 ? 3 : code <= 86 ? 4 : 5;
+				if (key !== this.iconKey) {
 					this.icon = this.fit(this.art(22 + key));
 					this.iconKey = this.icon ? key : -1;
 				}
 				const iw = [40, 45, 40, 40, 41, 42][key] * s, ih = [30, 40, 40, 41, 40, 40][key] * s;
-				if (this.icon && key >= 0) {
+				if (this.icon) {
 					if (round) render.drawDCI(this.icon, CX + r - (iw >> 1) + out, CY - (ih >> 1));
 					else render.drawDCI(this.icon, W - 10 - (iw | 0), 10);
 				}
@@ -662,10 +609,11 @@ const face = {
 		const shown = saved("flowerState")?.shown;
 		this.shown = typeof shown === "number" ? shown % 24 : this.hour;
 		// Show the last weather (up to 3 hours old) until the update arrives.
-		if (Date.now() - Number(localStorage.getItem("weatherTime")) < 10800000)
-			this.weather = saved("weather");
-		const place = saved("place");
-		if (typeof place?.lat === "number" && typeof place.lon === "number") this.place = place;
+		const at = Number(saved("weatherTime")), weather = saved("weather");
+		if (Date.now() - at < 10800000 && typeof weather?.c === "number") {
+			this.weather = weather;
+			this.weatherAt = at;
+		}
 
 		// Saved ids are trusted only if three known images are where they should be.
 		const ids = saved("resmap2");
@@ -676,8 +624,7 @@ const face = {
 		if (!this.res) this.scan();
 
 		// Order matters: the sensors need app heap that a large message buffer would
-		// take, and the FIRST Message fixes the buffer sizes for everyone, Location
-		// and fetch included (its default is 16KB).
+		// take (their default is 16KB).
 		try { this.accel = new Accelerometer({ onTap: () => this.look() }); } catch { }
 		try {
 			const face = this;
@@ -697,14 +644,26 @@ const face = {
 				input: 2048, output: 1024,
 				// Must match the order of "messageKeys" in package.json.
 				keys: ["BackgroundColor", "ShowDots", "DotColor", "ShowDate",
-					"ShowWeather", "TemperatureUnit", "YoshiMode", "YoshiColor"],
-				onReadable() { try { face.applySettings(this.read()); } catch { } }
+					"ShowWeather", "TemperatureUnit", "YoshiMode", "YoshiColor",
+					"WeatherTemp", "WeatherCode", "WeatherRequest"],
+				onWritable() {
+					if (!face.wantWeather) return;
+					face.askWeather();
+					// Our own startup message may still be going out: try once more.
+					if (face.wantWeather) Timer.set(() => { if (face.wantWeather) face.askWeather(); }, 3000);
+				},
+				onReadable() {
+					try {
+						const map = this.read();
+						if (map.has("WeatherCode")) face.setWeather(map);
+						else face.applySettings(map);
+					} catch { }
+				}
 			});
 		} catch { }
 
 		this.loadFace();
 		this.draw();
-		this.refresh();
 
 		// The battery reports only changes, so ask once for how things are now.
 		let now;
@@ -721,9 +680,10 @@ const face = {
 			}
 			if (this.charging) this.date = event.date;   // its own timer draws
 			else this.draw(event);
+			// Weather: every hour, or every 5 minutes while an answer is overdue.
+			const minute = event.date.getMinutes();
+			if (!minute || (minute % 5 === 0 && Date.now() - this.weatherAt > 3900000)) this.askWeather();
 		});
-		watch.addEventListener("hourchange", () => this.refresh());
-		watch.addEventListener("connected", () => this.refresh());
 		watch.addEventListener("didFocus", () => this.look());
 	}
 };

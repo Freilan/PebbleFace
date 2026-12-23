@@ -23,7 +23,10 @@
             "ShowWeather",
             "TemperatureUnit",
             "YoshiMode",
-            "YoshiColor"
+            "YoshiColor",
+            "WeatherTemp",
+            "WeatherCode",
+            "WeatherRequest"
         ],
         "projectType": "moddable",
         "resources": {

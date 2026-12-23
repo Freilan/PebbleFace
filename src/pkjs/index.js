@@ -1,6 +1,7 @@
 // Phone-side (PebbleKit JS). Clay renders the settings page and sends the
-// chosen values to the watch; the moddable proxy carries fetch/location.
-// Clay is wrapped in try/catch so a Clay failure can't take the weather proxy
+// chosen values to the watch; weather.js gets the weather; the moddable proxy
+// does the startup handshake with the watch.
+// Clay is wrapped in try/catch so a Clay failure can't take the weather
 // down with it.
 var clay;
 try {
@@ -14,5 +15,17 @@ try {
 } catch (e) {}
 
 var moddableProxy = require("@moddable/pebbleproxy");
-Pebble.addEventListener('ready', moddableProxy.readyReceived);
-Pebble.addEventListener('appmessage', moddableProxy.appMessageReceived);
+var weather = require('./weather');
+
+function updateWeather() {
+  try { weather.update(); } catch (e) { console.log('weather: ' + e); }
+}
+
+Pebble.addEventListener('ready', function (e) {
+  moddableProxy.readyReceived(e);      // the watch waits for this before it sends anything
+  updateWeather();
+});
+Pebble.addEventListener('appmessage', function (e) {
+  if (e.payload && e.payload.WeatherRequest !== undefined) updateWeather();
+  else moddableProxy.appMessageReceived(e);
+});
