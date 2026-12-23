@@ -463,7 +463,7 @@ const face = {
 			}
 			if (this.head) render.drawDCI(this.head, CX - (145 * s >> 1), CY - (145 * s >> 1));
 			if (this.tongue) render.drawDCI(this.tongue, this.tongueX, this.tongueY);
-			if (this.ball) render.drawDCI(this.ball, this.tongueX, this.ballY);
+			// The ball is drawn last, in drawInfo, so it's on top of the date and weather.
 			return;
 		}
 		// Smiley, flipping between its 2 frames about once a second while animating.
@@ -539,6 +539,8 @@ const face = {
 		}
 		// Time 2: the bee goes on top of the corners so the time stays readable.
 		if (!round && !set.yoshiMode) this.drawBee();
+		// Yoshi's tongue: the ball goes on top of the date and weather too.
+		if (set.yoshiMode && this.ball) render.drawDCI(this.ball, this.tongueX, this.ballY);
 	},
 	// Black text with a 2px white outline.
 	text(string, x, y) {
