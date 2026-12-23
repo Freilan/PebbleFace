@@ -392,8 +392,14 @@
                     "type": "raw"
                 },
                 {
-                    "file": "data/Tongue.pdc",
-                    "name": "YOSHI_TONGUE",
+                    "file": "data/Tongue_Shaft.pdc",
+                    "name": "YOSHI_TONGUE_SHAFT",
+                    "targetPlatforms": null,
+                    "type": "raw"
+                },
+                {
+                    "file": "data/Tongue_Ball.pdc",
+                    "name": "YOSHI_TONGUE_BALL",
                     "targetPlatforms": null,
                     "type": "raw"
                 },

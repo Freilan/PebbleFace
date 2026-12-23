@@ -54,7 +54,7 @@ const face = {
 	faces: [], faceSet: -1,
 	bee: null, beeAt: -1, beeX: 0, beeY: 0,
 	head: null, headKey: -1,
-	tongue: null, tongueAt: -1, tongueX: 0, tongueY: 0,
+	tongue: null, ball: null, tongueAt: -1, tongueX: 0, tongueY: 0, ballY: 0,
 	icon: null, iconKey: -1,
 
 	// Animation window after a flick/tap: 32 ticks of 250ms = ~8s.
@@ -78,13 +78,14 @@ const face = {
 	// PebbleDrawCommandImage once opened, but it does free these. Slots:
 	//   0-2 petal   3-5 petal_fall   6-8 petal_grow   9-20 faces (6 sets x 2)
 	//   21 bee   22-27 weather (cloudy, pcloudy, clear, rain, snow, storm)
-	//   28-59 Yoshi heads (4 colors x 8 directions)   60 tongue
+	//   28-59 Yoshi heads (4 colors x 8 directions)   60 tongue shaft   61 its ball
 	slotOf(image) {
 		const w = image.width, h = image.height;
 		if (h === 130) return w >= 60 ? w - 60 : w - 44;
 		if (h === 106 || h === 107) return 9 + (w - 104) * 2 + h - 106;
 		if (w >= 145) return 28 + (w - 145) * 8 + h - 145;
 		if (h === 152) return 60;
+		if (h === 31) return 61;
 		if (h === 50) return 21;
 		if (h === 30) return 22;
 		if (h === 41) return 25;
@@ -123,14 +124,14 @@ const face = {
 	scan() {
 		if (this.scanned) return;
 		this.scanned = true;
-		const found = new Uint8Array(61);
+		const found = new Uint8Array(62);
 		let id = 1;
 		const step = () => {
 			this.clean();
-			for (let n = 0; n < 3 && id <= 62; n++, id++) {     // 61 images + the menu icon
+			for (let n = 0; n < 3 && id <= 63; n++, id++) {     // 62 images + the menu icon
 				try { found[this.slotOf(new Poco.PebbleDrawCommandSequence(id))] = id; } catch { }
 			}
-			if (id <= 62) {
+			if (id <= 63) {
 				Timer.set(step);
 				return;
 			}
@@ -261,7 +262,7 @@ const face = {
 			// in the middle of a frame.
 			this.loadPetals();
 			this.petals = this.petals.slice(0, 1);
-			this.bee = this.head = this.tongue = this.icon = null;
+			this.bee = this.head = this.tongue = this.ball = this.icon = null;
 			this.beeAt = this.headKey = this.tongueAt = this.iconKey = -1;
 			this.clean();
 			this.still = [];
@@ -307,7 +308,7 @@ const face = {
 		this.save("settings", set);
 		// Keep only the art this mode uses.
 		if (set.yoshiMode) { this.bee = null; this.beeAt = -1; }
-		else { this.head = this.tongue = null; this.headKey = this.tongueAt = -1; }
+		else { this.head = this.tongue = this.ball = null; this.headKey = this.tongueAt = -1; }
 		this.loadFace();
 		this.draw();
 	},
@@ -439,25 +440,30 @@ const face = {
 				this.head = this.fit(this.art(28 + key));
 				this.headKey = this.head ? key : -1;
 			}
-			// Tongue: rooted at the mouth (52px below center), its ball on the
-			// minute mark and touching the edge of the screen, stretched to reach it.
-			// The edge is 130px from the CENTER; aiming at 132 makes up for rounding,
-			// so that no background shows past the tip at any minute.
+			// Tongue: a shaft that stretches from the mouth (52px below center), and a
+			// ball on its end that keeps its shape. The ball sits on the minute mark,
+			// touching the edge of the screen: that is 130px from the CENTER, and aiming
+			// at 132 makes up for rounding, so no background shows past the tip.
 			if (minute !== this.tongueAt) {
-				const image = this.art(60);
-				if (image) {
-					const pivot = Math.round(52 * s), reach = Math.round(132 * s);
-					const vx = reach * Math.sin(angle), vy = -reach * Math.cos(angle) - pivot;
-					const stretch = Math.max(0.3, Math.min(1.5, Math.sqrt(vx * vx + vy * vy) / 152));
-					const px = 12 * s, py = 152 * stretch;
-					this.tongue = this.turned(image, -Math.atan2(vx, -vy), px, py, s, stretch);
-					this.tongueX = Math.round(CX - px);
-					this.tongueY = Math.round(CY + pivot - py);
+				const shaft = this.art(60), ball = this.art(61);
+				if (shaft && ball) {
+					const mouth = Math.round(52 * s), reach = Math.round(132 * s), px = Math.round(12 * s);
+					const vx = reach * Math.sin(angle), vy = -reach * Math.cos(angle) - mouth;
+					const turn = -Math.atan2(vx, -vy);
+					// Both turn about the mouth, so they stay in line. The shaft stops 20px
+					// short of the tip, hidden under the ball's neck.
+					const tip = Math.round(Math.sqrt(vx * vx + vy * vy)), end = tip - Math.round(20 * s);
+					this.tongue = this.turned(shaft, turn, px, end, s, end / 152);
+					this.ball = this.turned(ball, turn, px, tip, s, s);
+					this.tongueX = CX - px;
+					this.tongueY = CY + mouth - end;
+					this.ballY = CY + mouth - tip;
 					this.tongueAt = minute;
 				}
 			}
 			if (this.head) render.drawDCI(this.head, CX - (145 * s >> 1), CY - (145 * s >> 1));
 			if (this.tongue) render.drawDCI(this.tongue, this.tongueX, this.tongueY);
+			if (this.ball) render.drawDCI(this.ball, this.tongueX, this.ballY);
 			return;
 		}
 		// Smiley, flipping between its 2 frames about once a second while animating.
@@ -619,7 +625,7 @@ const face = {
 
 		// Saved ids are trusted only if three known images are where they should be.
 		const ids = saved("resmap2");
-		if (ids?.length === 61) {
+		if (ids?.length === 62) {
 			this.res = Uint8Array.from(ids);
 			if (!(this.art(0) && this.art(9) && this.art(21))) this.res = null;
 		}

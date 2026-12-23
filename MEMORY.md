@@ -28,7 +28,7 @@ calibrated against June's on-watch logs.
 - **Open art with `PebbleDrawCommandSequence`, never `PebbleDrawCommandImage`.**
   PebbleOS 4.17+ never frees an Image once JS has opened it, because Image keeps a
   `WeakRef` that the engine only lets go of when a job ends, and jobs no longer
-  end. Opening all 61 takes ~125 KB. `tools/tag_pdcs.py` repacks new art.
+  end. Opening every image takes ~125 KB. `tools/tag_pdcs.py` repacks new art.
 - Art is freed only by the garbage collector, which can't see its size. Load each
   piece once, keep it, and never open many in one timer job.
 - **Load art before painting, never during it.** The system copies the screen when

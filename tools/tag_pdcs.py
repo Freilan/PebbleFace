@@ -10,7 +10,7 @@ is centering shifts of <= ~2px.
 
 It also repacks each still image (PDCI) as a one-frame sequence (PDCS), which
 draws identically. PebbleOS 4.17+ never frees a still image once JS has opened
-it, so the first launch, which opens all 61, ran out of memory. Sequences are
+it, so the first launch, which opens them all, ran out of memory. Sequences are
 freed normally.
 
 RUN THIS AFTER ADDING OR REPLACING ANY .pdc — exported art usually comes
@@ -49,7 +49,10 @@ TAGS = {
     "icon_rain.pdc":    (40, 41),    # natural 40x40 — clear owns it
     "icon_snow.pdc":    (41, 40),    # natural 40x40
     "icon_storm.pdc":   (42, 40),    # natural
-    "Tongue.pdc":       (25, 152),   # natural — width 25 is unique on its own
+    # Yoshi's tongue is two pieces: the shaft is stretched, the ball never is.
+    # (Tongue.pdc is the original one-piece drawing; it isn't used.)
+    "Tongue_Shaft.pdc": (25, 152),   # width 25 is unique on its own
+    "Tongue_Ball.pdc":  (25, 31),
 }
 
 # Yoshi heads: 32 files, all naturally 145x145, so they MUST be tagged apart.
