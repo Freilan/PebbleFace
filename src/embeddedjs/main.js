@@ -170,8 +170,9 @@ const face = {
 	},
 
 	// ── Animation ───────────────────────────────────────────────
-	// Idle is a still frame repainted each minute. A flick, or coming back from
-	// a menu, plays ~8s of animation and any petal changes missed since last time.
+	// Idle is a still frame repainted each minute, with the hour's petal held
+	// partway (see hourPetal). A flick, or coming back from a menu, plays ~8s of
+	// animation and any petal changes missed since last time.
 	look() {
 		if (this.charging) return;
 		this.animLeft = 32 + (this.animLeft & 7);   // finish the hour petal's loop first
@@ -237,8 +238,8 @@ const face = {
 		playing = playing && this.plan.some(step => step.frame !== 3);
 		if (!playing) {
 			this.endCascade();
-			// Then show the new hour's petal for a full 8s, after a short rest.
-			if (this.animLeft) this.animLeft = 36;
+			// Then show the new hour's petal for a full 8s, starting whole.
+			if (this.animLeft) this.animLeft = this.shown < 12 ? 37 : 39;
 		}
 		this.draw();
 		new ArrayBuffer(2048);                      // keep the GC running
@@ -251,13 +252,19 @@ const face = {
 
 	// 11 AM and 1 PM have the same 11 petals, so the current hour's own petal says
 	// which it is. While animating it loops every 8 ticks (2s): in the AM it falls
-	// away, in the PM (from noon) it grows in, then it rests. Returns what to draw
-	// at its position (no image: nothing), or null for the usual petal.
+	// away, in the PM (from noon) it grows in, then it stays whole for a second.
+	// Standing still, it's held partway, which is also where the loop starts and
+	// ends: the 2nd falling image, or the 3rd growing one (the 2nd is so short that
+	// the date, the weather and Yoshi's head hide it). Returns what to draw at its
+	// position (no image: nothing), or null for the usual petal.
 	hourPetal() {
-		const h = this.shown, t = -this.animLeft & 7;
-		if (!h || !t || t > 4 || this.planTimer) return null;    // midnight has no petal
-		const pos = h < 12 ? h + 1 : h - 11, i = h < 12 ? t + 2 : t - 2;
-		return i < 0 || i > 5 ? { pos } : this.moved(i, pos);
+		const h = this.shown, am = h < 12, t = (am ? 2 : 4) - this.animLeft & 7;
+		// Midnight has no petal. A running cascade moves petals itself.
+		if (!h || !t || t > 4 || !this.res || this.planTimer) return null;
+		const pos = am ? h + 1 : h - 11, i = am ? t + 2 : t - 2;
+		if (i < 0 || i > 5) return { pos };
+		const move = this.moved(i, pos);
+		return move.image ? move : null;
 	},
 
 	// ── Charging ────────────────────────────────────────────────
