@@ -481,10 +481,7 @@ const face = {
 				this.beeAt = minute;
 			}
 		}
-		if (render.width === render.height) this.drawBee();
-	},
-	drawBee() {
-		if (this.bee) render.drawDCI(this.bee, this.beeX, this.beeY);
+		// It's drawn last, in drawInfo, so it's on top of the date and weather.
 	},
 	// Date and weather: on the side petals (round), or in the corners (Time 2).
 	drawInfo() {
@@ -537,10 +534,12 @@ const face = {
 				}
 			}
 		}
-		// Time 2: the bee goes on top of the corners so the time stays readable.
-		if (!round && !set.yoshiMode) this.drawBee();
-		// Yoshi's tongue: the ball goes on top of the date and weather too.
-		if (set.yoshiMode && this.ball) render.drawDCI(this.ball, this.tongueX, this.ballY);
+		// The minute hand goes on top of the date and weather: the bee, or the ball
+		// of Yoshi's tongue.
+		if (!set.yoshiMode) {
+			if (this.bee) render.drawDCI(this.bee, this.beeX, this.beeY);
+		}
+		else if (this.ball) render.drawDCI(this.ball, this.tongueX, this.ballY);
 	},
 	// Black text with a 2px white outline.
 	text(string, x, y) {
