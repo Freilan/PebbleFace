@@ -421,13 +421,13 @@ const face = {
 		render.fillRectangle(color(this.set.bg), 0, 0, W, H);
 		if (this.set.showDots) {
 			// A 28px grid centered on the flower, odd rows offset by half, so it mirrors
-			// left to right and top to bottom. On the round screen, only dots that fall
-			// inside the bezel.
+			// left to right and top to bottom. On the round screen, only dots that
+			// show at least partly (134px: the 130px radius plus half a dot).
 			for (let row = -4; row <= 4; row++) {
 				const dy = row * 28, y = (H >> 1) + dy;
 				for (let dx = (row & 1 ? 14 : 0) - 140; dx <= 140; dx += 28) {
 					const x = (W >> 1) + dx;
-					if (round ? dx * dx + dy * dy >= 15726 : x < -4 || x > W + 4) continue;
+					if (round ? dx * dx + dy * dy >= 134 * 134 : x < -4 || x > W + 4) continue;
 					render.fillRectangle(dot, x - 2, y - 4, 4, 1);
 					render.fillRectangle(dot, x - 3, y - 3, 6, 1);
 					render.fillRectangle(dot, x - 4, y - 2, 8, 4);
