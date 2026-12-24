@@ -420,19 +420,19 @@ const face = {
 		render.begin();
 		render.fillRectangle(color(this.set.bg), 0, 0, W, H);
 		if (this.set.showDots) {
-			// A 27px grid, odd rows offset by half. On the round screen, only dots
-			// that fall inside the bezel.
-			for (let row = 0, y = round ? (H >> 1) - 126 : 13; row < 10 && y - 13 < H; row++, y += 27) {
-				for (let x = (round ? (W >> 1) - 126 : 0) + (row & 1 ? 13 : 0); x < W; x += 27) {
-					if (round) {
-						const dx = x - (W >> 1), dy = y - (H >> 1);
-						if (dx * dx + dy * dy >= 15726) continue;
-					}
+			// A 28px grid centered on the flower, odd rows offset by half, so it mirrors
+			// left to right and top to bottom. On the round screen, only dots that fall
+			// inside the bezel.
+			for (let row = -4; row <= 4; row++) {
+				const dy = row * 28, y = (H >> 1) + dy;
+				for (let dx = (row & 1 ? 14 : 0) - 140; dx <= 140; dx += 28) {
+					const x = (W >> 1) + dx;
+					if (round ? dx * dx + dy * dy >= 15726 : x < -4 || x > W + 4) continue;
 					render.fillRectangle(dot, x - 2, y - 4, 4, 1);
 					render.fillRectangle(dot, x - 3, y - 3, 6, 1);
-					render.fillRectangle(dot, x - 4, y - 2, 8, 5);
-					render.fillRectangle(dot, x - 3, y + 3, 6, 1);
-					render.fillRectangle(dot, x - 2, y + 4, 4, 1);
+					render.fillRectangle(dot, x - 4, y - 2, 8, 4);
+					render.fillRectangle(dot, x - 3, y + 2, 6, 1);
+					render.fillRectangle(dot, x - 2, y + 3, 4, 1);
 				}
 			}
 		}
