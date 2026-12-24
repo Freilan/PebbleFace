@@ -25,6 +25,10 @@ const render = new Poco(screen, { displayListLength: 64, pixels: screen.width })
 const font = parseBMF(new Resource("MarkerFelt10-20.fnt"));
 font.bitmap = parseRLE(new Resource("MarkerFelt10-20-alpha.bm4"));
 
+// The petals from back to front, by position (1 = 12 o'clock, clockwise): 2, 4, 8
+// and 10 o'clock, then 1, 5, 7 and 11, then 12, 3, 6 and 9 on top.
+const layers = [3, 5, 9, 11, 2, 6, 8, 12, 1, 4, 7, 10];
+
 const face = {
 	// ── Settings (phone config page; saved as localStorage "settings") ──
 	// Colors are 24-bit RGB ints. yoshiColor: 0 green, 1 light blue, 2 red, 3 yellow.
@@ -429,15 +433,21 @@ const face = {
 			this.spunBase = base;
 			this.spun = [];
 		}
-		for (let pos = 12; pos >= 1; pos--) {
-			const on = h === 12 || (h < 12 ? pos >= 2 && pos <= h + 1 : pos >= h - 11);
-			if (!on) continue;
-			let growing = false;                    // its overlay is drawing it in
+		for (let n = 0; n < 12; n++) {
+			const pos = layers[n];
+			let on = h === 12 || (h < 12 ? pos >= 2 && pos <= h + 1 : pos >= h - 11);
+			// Petals growing or falling in a cascade, in their own layer.
 			for (let i = 0; i < this.plan.length; i++) {
 				const step = this.plan[i];
-				if (step.grow && step.pos === pos && step.frame >= 0 && step.frame < 3) growing = true;
+				if (step.pos !== pos) continue;
+				if (step.image) {
+					render.begin();
+					render.drawDCI(step.image, CX - (((step.grow ? 50 : 63) + step.frame) * s >> 1), CY - py);
+					render.end();
+				}
+				if (step.grow && step.frame >= 0 && step.frame < 3) on = false;   // not whole yet
 			}
-			if (growing) continue;
+			if (!on) continue;
 			if (pos === move?.pos) {
 				if (move.image) {
 					render.begin();
@@ -455,13 +465,6 @@ const face = {
 			this.spunAt[i] = angle;
 			render.begin();
 			render.drawDCI(this.spun[i], CX - px, CY - py);
-			render.end();
-		}
-		for (let i = 0; i < this.plan.length; i++) {
-			const step = this.plan[i];
-			if (!step.image) continue;
-			render.begin();
-			render.drawDCI(step.image, CX - (((step.grow ? 50 : 63) + step.frame) * s >> 1), CY - py);
 			render.end();
 		}
 	},
@@ -622,15 +625,17 @@ const face = {
 
 		this.drawBackground();
 		render.begin();
-		for (let i = 0; i < full.length; i++) {
-			const k = (full[i] - 1) % 3, quarter = (full[i] - 1) / 3 | 0, image = this.spun[k];
-			if (!image) continue;
-			image.rotate((this.spunAt[k] - quarter) * (Math.PI / 2), 60 * s >> 1, py);
-			this.spunAt[k] = quarter;
-			render.drawDCI(image, CX - (60 * s >> 1), CY - py);
+		for (let n = 0; n < 12; n++) {
+			const pos = layers[n], k = (pos - 1) % 3, quarter = (pos - 1) / 3 | 0, image = this.spun[k];
+			if (image && full.includes(pos)) {
+				image.rotate((this.spunAt[k] - quarter) * (Math.PI / 2), 60 * s >> 1, py);
+				this.spunAt[k] = quarter;
+				render.drawDCI(image, CX - (60 * s >> 1), CY - py);
+			}
+			for (let i = 0; i < moves.length; i++)
+				if (moves[i].pos === pos && moves[i].image)
+					render.drawDCI(moves[i].image, CX - moves[i].px, CY - py);
 		}
-		for (let i = 0; i < moves.length; i++)
-			if (moves[i].image) render.drawDCI(moves[i].image, CX - moves[i].px, CY - py);
 		if (face) render.drawDCI(face, CX - (104 * s >> 1), CY - ((106 + ((t >> 2) & 1)) * s >> 1));
 		render.end();
 	},
