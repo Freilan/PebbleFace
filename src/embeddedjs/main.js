@@ -69,6 +69,7 @@ const face = {
 
 	// Charging.
 	charging: false, percent: 0, chargeTick: 0, chargeTimer: null, filling: false,
+	covered: false,   // something is in front of the face: a notification, the charging screen
 	still: null,      // the growing (0-2) and falling (3-5) petal images
 	moving: [],       // each one turned to where it is now: { pos, px, image }
 
@@ -98,7 +99,7 @@ const face = {
 		return [24, 26, 27, 62, 66, 23, 63, 65][w - 40];
 	},
 	art(slot) {
-		const id = this.res[slot];
+		const id = this.res?.[slot];     // no list yet during the first launch's scan
 		if (!id) return null;
 		let image;
 		try { image = new Poco.PebbleDrawCommandSequence(id); } catch { return null; }
@@ -143,6 +144,11 @@ const face = {
 			}
 			this.res = found;
 			this.save("resmap2", Array.from(found));
+			if (this.charging) {                    // it started with no art: start over
+				this.charging = false;
+				this.setCharging(true);
+				return;
+			}
 			this.loadFace();
 			this.draw();
 		};
@@ -289,7 +295,6 @@ const face = {
 			this.animTimer = null;
 			this.animLeft = 0;
 			if (this.planTimer) this.endCascade();
-			this.chargeTick = 0;
 			// Let go of art that charging doesn't show, then open everything the
 			// animation needs before it starts, so that nothing is read from flash
 			// in the middle of a frame.
@@ -299,18 +304,40 @@ const face = {
 			this.beeAt = this.headKey = this.tongueAt = this.iconKey = -1;
 			this.clean();
 			this.still = [];
-			for (let i = 0; i < 6; i++) this.still.push(this.art(i < 3 ? 6 + i : i));
+			this.loadFace();
+			this.startLap();
+			return;
 		}
-		else {
-			if (this.chargeTimer) Timer.clear(this.chargeTimer);
-			this.chargeTimer = this.still = null;
-			this.petals = [];
-			this.clean();
-		}
+		if (this.chargeTimer) Timer.clear(this.chargeTimer);
+		this.chargeTimer = this.still = null;
+		this.petals = [];
+		this.clean();
 		this.loadFace();
 		this.draw();
-		if (on) this.chargeNext();
-		else this.look();
+		if (!this.covered) this.look();
+	},
+	// The charging animation from the top. Behind something else, it waits on the
+	// first frame until focus() says we're visible.
+	startLap() {
+		if (this.chargeTimer) Timer.clear(this.chargeTimer);
+		this.chargeTimer = null;
+		this.chargeTick = 0;
+		this.moving = [];
+		for (let i = this.still.length; i < 6; i++) this.still.push(this.art(i < 3 ? 6 + i : i));
+		this.draw();
+		if (!this.covered) this.chargeNext();
+	},
+	// Something finished covering the face (false) or uncovering it (true). PebbleOS
+	// shows its own charging screen when plugged in, and no setting or app can stop
+	// it, so the lap waits until it's gone.
+	focus(visible) {
+		this.covered = !visible;
+		if (this.charging) {
+			this.moving = [];
+			this.clean();                           // make room for the falling petals
+			this.startLap();
+		}
+		else if (visible) this.look();
 	},
 	// The lap and the filling go by the clock, a step every 85ms: a watch too slow to
 	// draw every step skips some but keeps the pace. After that it's a calm ~6 frames
@@ -747,7 +774,7 @@ const face = {
 			const minute = event.date.getMinutes();
 			if (!minute || (minute % 5 === 0 && Date.now() - this.weatherAt > 3900000)) this.askWeather();
 		});
-		watch.addEventListener("didFocus", () => this.look());
+		watch.addEventListener("didFocus", visible => this.focus(visible));
 	}
 };
 
