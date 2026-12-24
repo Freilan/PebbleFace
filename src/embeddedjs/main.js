@@ -68,7 +68,7 @@ const face = {
 	plan: [], planStart: 0, planTimer: null,
 
 	// Charging.
-	charging: false, percent: 0, chargeTick: 0, chargeTimer: null,
+	charging: false, percent: 0, chargeTick: 0, chargeTimer: null, filling: false,
 	still: null,      // the growing (0-2) and falling (3-5) petal images
 	moving: [],       // each one turned to where it is now: { pos, px, image }
 
@@ -312,17 +312,20 @@ const face = {
 		if (on) this.chargeNext();
 		else this.look();
 	},
-	// ~6 frames a second, but always with a rest before the next frame. The system
-	// copies the screen when IT is ready, even halfway through our drawing, so
-	// frames drawn back to back show up with pieces missing.
+	// The lap and the filling go by the clock, a step every 85ms: a watch too slow to
+	// draw every step skips some but keeps the pace. After that it's a calm ~6 frames
+	// a second. Always rest before the next frame: the system copies the screen when
+	// IT is ready, even halfway through our drawing, so frames drawn back to back
+	// show up with pieces missing.
 	chargeNext(took = 0) {
+		const last = Date.now() - took, pace = this.filling ? 85 : 167;
 		this.chargeTimer = Timer.set(() => {
 			const from = Date.now();
-			this.chargeTick++;
+			this.chargeTick += this.filling ? Math.min((from - last) / 85, 3) : 1;
 			this.draw();
 			new ArrayBuffer(4096);                  // keep the GC running
 			this.chargeNext(Date.now() - from);
-		}, Math.max(167 - took, 70));
+		}, Math.max(pace - took, 70));
 	},
 
 	// ── Phone settings ──────────────────────────────────────────
@@ -598,7 +601,8 @@ const face = {
 	drawCharging() {
 		this.loadPetals();
 		const s = render.width / 260, CX = render.width >> 1, CY = render.height >> 1;
-		const py = 130 * s | 0, t = this.chargeTick, full = [], moves = [];
+		const py = 130 * s | 0, t = this.chargeTick | 0, full = [], moves = [];
+		this.filling = t < 36;
 		if (t < 36) {
 			// Flourish: one lap, 3 ticks per petal. The front petal grows, two
 			// follow it, and the fourth back falls.
@@ -613,6 +617,7 @@ const face = {
 			// then pulse the last petal.
 			const level = Math.max(1, Math.min(12, Math.round(this.percent * 0.11) + 1));
 			const step = 1 + ((t - 36) / 3 | 0), last = this.percent >= 100 ? 13 : Math.min(step, level);
+			this.filling = step < level && last < 13;
 			for (let pos = 1; pos < last; pos++) full.push(pos);
 			if (last < 13) moves.push(this.moved(step < level ? (t - 36) % 3 : [0, 1, 2, 1][t & 3], last));
 		}
@@ -621,7 +626,8 @@ const face = {
 			this.spun[k] ??= this.turned(this.petals[0], -k * (Math.PI / 6), 60 * s >> 1, py, s, s);
 			this.spunAt[k] ??= 0;
 		}
-		const face = this.faces[this.faces.length > 1 ? (t >> 2) & 1 : 0];
+		// The smiley keeps the same calm pace throughout.
+		const flip = t >> (this.filling ? 3 : 2) & 1, face = this.faces[this.faces.length > 1 ? flip : 0];
 
 		this.drawBackground();
 		render.begin();
@@ -636,7 +642,7 @@ const face = {
 				if (moves[i].pos === pos && moves[i].image)
 					render.drawDCI(moves[i].image, CX - moves[i].px, CY - py);
 		}
-		if (face) render.drawDCI(face, CX - (104 * s >> 1), CY - ((106 + ((t >> 2) & 1)) * s >> 1));
+		if (face) render.drawDCI(face, CX - (104 * s >> 1), CY - ((106 + flip) * s >> 1));
 		render.end();
 	},
 	// Growing (0-2), falling (3-5) or folded (6) petal image i, turned to a position.
