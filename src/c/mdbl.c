@@ -27,7 +27,7 @@ int main(void) {
     .stack = 6144,
     .slot  = 32768,
     .chunk = 16384,
-    .flags = 0,   // set to 1 to log memory use once a second while app logs are open
+    .flags = 1,   // DEBUG BUILD, 0 for release: set to 1 to log memory use once a second while app logs are open
     .fxBuildFFI = NULL,
   };
   moddable_createMachine((ModdableCreationRecord *)&cr);

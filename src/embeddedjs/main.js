@@ -25,6 +25,11 @@ const render = new Poco(screen, { displayListLength: 64, pixels: screen.width })
 const font = parseBMF(new Resource("MarkerFelt10-20.fnt"));
 font.bitmap = parseRLE(new Resource("MarkerFelt10-20-alpha.bm4"));
 
+// DEBUG BUILD (branch debug/emery-memory, not for release): marks in the app log
+// what the face is doing, with the milliseconds since launch.
+const launched = Date.now();
+const log = (...args) => console.log("YF " + (Date.now() - launched) + "ms " + args.join(" "));
+
 const face = {
 	// ── Settings (phone config page; saved as localStorage "settings") ──
 	// Colors are 24-bit RGB ints. yoshiColor: 0 green, 1 light blue, 2 red, 3 yellow.
@@ -97,7 +102,8 @@ const face = {
 		const id = this.res[slot];
 		if (!id) return null;
 		let image;
-		try { image = new Poco.PebbleDrawCommandSequence(id); } catch { return null; }
+		try { image = new Poco.PebbleDrawCommandSequence(id); }
+		catch (e) { log("LOAD FAILED art", slot, e); return null; }
 		if (this.slotOf(image) === slot) return image;
 		this.scan();              // saved ids are from an older build: look again
 		return null;
@@ -106,12 +112,12 @@ const face = {
 	fit(image) {
 		const s = render.width / 260;
 		try { return (!image || s === 1) ? image : image.clone().scale(s, s); }
-		catch { return null; }
+		catch (e) { log("SHRINK FAILED", e); return null; }
 	},
 	// A scaled copy turned about (px, py); null if there is no memory for it.
 	turned(image, angle, px, py, sx, sy) {
 		try { return image.clone().scale(sx, sy).rotate(angle, px, py); }
-		catch { return null; }
+		catch (e) { log("TURN FAILED", e); return null; }
 	},
 	save(key, value) {
 		try { localStorage.setItem(key, JSON.stringify(value)); } catch { }
@@ -126,6 +132,7 @@ const face = {
 	scan() {
 		if (this.scanned) return;
 		this.scanned = true;
+		log("first launch: finding artwork");
 		const found = new Uint8Array(68);
 		let id = 1;
 		const step = () => {
@@ -202,6 +209,7 @@ const face = {
 			this.loadFace();
 		}
 		this.moving = [];                           // the hour petal moves on
+		log("catch-up", this.shown, "to", this.hour);
 		for (let i = 1; i <= gap; i++) {
 			const h = (this.shown + i) % 24, grow = h > 0 && h <= 12;
 			this.plan.push({
@@ -239,6 +247,7 @@ const face = {
 		playing = playing && this.plan.some(step => step.frame !== 3);
 		if (!playing) {
 			this.endCascade();
+			log("catch-up done");
 			// Then show the new hour's petal for a full 8s, starting whole.
 			if (this.animLeft) this.animLeft = 35;
 		}
@@ -275,6 +284,7 @@ const face = {
 	// The flower becomes a progress bar: petals fill clockwise to the charge level.
 	setCharging(on) {
 		if (on === this.charging) return;
+		log("charging", on, this.percent);
 		this.charging = on;
 		this.spun = [];
 		this.spunAt = [];
@@ -334,6 +344,7 @@ const face = {
 		set.yoshiMode     = !!get("YoshiMode",       set.yoshiMode);
 		set.yoshiColor    = Math.max(0, Math.min(3, get("YoshiColor", set.yoshiColor) | 0));
 		this.save("settings", set);
+		log("settings, Yoshi", set.yoshiMode);
 		// Keep only the art this mode uses.
 		if (set.yoshiMode) { this.bee = null; this.beeAt = -1; }
 		else { this.head = this.tongue = this.ball = null; this.headKey = this.tongueAt = -1; }
@@ -354,6 +365,7 @@ const face = {
 	},
 	setWeather(map) {
 		this.weather = { c: Number(map.get("WeatherTemp")), code: Number(map.get("WeatherCode")) };
+		log("weather", this.weather.code);
 		this.weatherAt = Date.now();
 		this.save("weather", this.weather);
 		this.save("weatherTime", this.weatherAt);
@@ -363,6 +375,7 @@ const face = {
 	// ── Drawing ─────────────────────────────────────────────────
 	draw(event) {
 		if (event?.date) this.date = event.date;
+		const began = Date.now();
 		try {
 			if (this.charging) this.drawCharging();
 			else {
@@ -374,9 +387,26 @@ const face = {
 				this.drawInfo();
 				render.end();
 			}
-		} catch {
+		} catch (e) {
+			log("DRAW FAILED", e);
 			// Never let a drawing error take the watch down; skip this frame.
 			try { render.end(); } catch { }
+		}
+		const took = Date.now() - began;
+		if (took > 200) log("slow frame, ms:", took);
+		// What should be on screen but isn't. Logged when it changes.
+		let lack = "";
+		if (this.res) {
+			if (!this.petals.length) lack += " petals";
+			if (this.faceSet >= 0 && this.faces.length < 2) lack += " smiley";
+			if (!this.charging) {
+				if (this.set.yoshiMode ? !this.head || !this.tongue || !this.ball : !this.bee) lack += " minute-hand";
+				if (this.set.showWeather && this.weather && !this.icon) lack += " weather-icon";
+			}
+		}
+		if (lack !== this.lack) {
+			this.lack = lack;
+			log(lack ? "MISSING:" + lack : "nothing missing");
 		}
 	},
 	drawBackground() {
@@ -650,6 +680,7 @@ const face = {
 
 	// ── Startup ─────────────────────────────────────────────────
 	start() {
+		log("start", render.width, "x", render.height);
 		const saved = key => {
 			try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
 		};
@@ -677,7 +708,7 @@ const face = {
 
 		// Order matters: the sensors need app heap that a large message buffer would
 		// take (their default is 16KB).
-		try { this.accel = new Accelerometer({ onTap: () => this.look() }); } catch { }
+		try { this.accel = new Accelerometer({ onTap: () => { log("flick"); this.look(); } }); } catch { }
 		try {
 			const face = this;
 			this.battery = new Battery({
@@ -686,7 +717,7 @@ const face = {
 						const now = this.sample();
 						face.percent = now.percent;
 						face.setCharging(!!now.charging);
-					} catch { }
+					} catch (e) { log("BATTERY FAILED", e); }
 				}
 			});
 		} catch { }
@@ -709,7 +740,7 @@ const face = {
 						const map = this.read();
 						if (map.has("WeatherCode")) face.setWeather(map);
 						else face.applySettings(map);
-					} catch { }
+					} catch (e) { log("MESSAGE FAILED", e); }
 				}
 			});
 		} catch { }
@@ -736,7 +767,7 @@ const face = {
 			const minute = event.date.getMinutes();
 			if (!minute || (minute % 5 === 0 && Date.now() - this.weatherAt > 3900000)) this.askWeather();
 		});
-		watch.addEventListener("didFocus", () => this.look());
+		watch.addEventListener("didFocus", () => { log("focus"); this.look(); });
 	}
 };
 
