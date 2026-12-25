@@ -538,7 +538,7 @@ const face = {
 	loadCenter() {
 		if (!this.res) return;
 		const s = render.width / 260, CX = render.width >> 1, CY = render.height >> 1;
-		const drop = Math.round(6 * s);
+		const drop = Math.round(8 * s);
 		for (let k = 0; k < 3; k++) {
 			this.shades[k] ??= this.tinted(this.turned(this.art(68), -k * (Math.PI / 6), 60 * s >> 1, 130 * s | 0, s, s));
 			this.shadeAt[k] ??= 0;
@@ -791,7 +791,7 @@ const face = {
 	// The petals' shadows, then the others in solid color.
 	drawShadows(move) {
 		const s = render.width / 260, CX = render.width >> 1, h = this.shown;
-		const y = (render.height >> 1) - (130 * s | 0) + Math.round(6 * s);
+		const y = (render.height >> 1) - (130 * s | 0) + Math.round(8 * s);
 		render.begin();
 		for (let pos = 1; pos <= 12; pos++) {
 			// At 12 o'clock the petal covers its own shadow.
