@@ -627,7 +627,7 @@ const face = {
 				+ " " + String(date.getDate()).padStart(2, "0");
 			const dayW = render.getTextWidth(day, font), monthW = render.getTextWidth(month, font);
 			if (round) {
-				add("day", day, CX - dx - (dayW >> 1) - out, upY - half);
+				add("day", day, CX - dx - (dayW >> 1) - 2 - out, upY - 2 - half);
 				add("month", month, CX - r - (monthW >> 1) - 5 - out, CY - half);
 			}
 			else {
@@ -639,7 +639,7 @@ const face = {
 			const c = this.weather?.c;
 			const temp = this.weather ? String(Math.round(set.useFahrenheit ? c * 0.18 + 32 : c / 10)) : "--";
 			const w = render.getTextWidth(temp, font);
-			const x = round ? CX + dx - (w + 11 >> 1) + 5 + out : 10, y = round ? upY - half : 10;
+			const x = round ? CX + dx - (w + 11 >> 1) + 7 + out : 10, y = round ? upY - 2 - half : 10;
 			add("temp", temp, x, y, w + 2);
 			if (this.weather && this.res) {
 				// WMO codes: 0 clear, 1-2 some cloud, 3 overcast, 45-48 fog, 51-55 drizzle,
