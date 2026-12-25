@@ -36,6 +36,10 @@ mode, charging on Emery, should end up with about as much room as before.
   PebbleOS 4.17+ never frees an Image once JS has opened it, because Image keeps a
   `WeakRef` that the engine only lets go of when a job ends, and jobs no longer
   end. Opening every image takes ~125 KB. `tools/tag_pdcs.py` repacks new art.
+- **Never build a long plain array.** Each number in one takes 16 bytes, and growing it
+  copies it, all inside the 16 KB string/array pool. Yoshi's shadow crashed the face this
+  way (December 25, 2026: about 180 rectangles, several times the free pool). Use a typed
+  array of a fixed size, and keep it.
 - Art is freed only by the garbage collector, which can't see its size. Load each
   piece once, keep it, and never open many in one timer job.
 - **Load art before painting, never during it.** The system copies the screen when
@@ -66,8 +70,8 @@ The steps are listed above `setTones()` in `main.js`.
 
 The smiley (8px down) and Yoshi's head (10px) and tongue (8px) would take up to 9 KB as
 bitmaps, so `headShadow()`
-keeps only the parts that show, as up to about 190 rectangles (1.5 KB), and paints them
-from one small 33% black tile. For Yoshi it's worked out once a minute, before painting.
+keeps only the parts that show, as up to 200 rectangles in one fixed block (1.6 KB), and
+paints them from one small 33% black tile. For Yoshi it's worked out once a minute, before painting.
 
 After changing petal, bee, weather, smiley or Yoshi art, run `tools/tag_pdcs.py`, then
 `tools/make_shadows.py`, and paste the lines it prints into `shapes` in `main.js`.

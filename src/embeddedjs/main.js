@@ -393,6 +393,7 @@ const face = {
 		this.shades = [];                           // they may need a new color
 		this.shadeAt = [];
 		this.moving = [];
+		this.clean();                               // free the other mode's art before loading more
 		this.loadFace();
 		this.draw();
 	},
@@ -602,15 +603,15 @@ const face = {
 		const s = render.width / 260, CX = render.width >> 1, CY = render.height >> 1;
 		if (this.set.yoshiMode) {
 			const cast = this.cast;
-			if (cast && this.head) this.runs(cast.heads);
+			if (cast && this.head) this.runs(false);
 			if (this.head) render.drawDCI(this.head, CX - (145 * s >> 1), CY - (145 * s >> 1));
-			if (cast && this.tongue) this.runs(cast.tongues);
+			if (cast && this.tongue) this.runs(true);
 			if (this.tongue) render.drawDCI(this.tongue, this.tongueX, this.tongueY);
 			return;
 		}
 		// Smiley, flipping between its 2 frames about once a second while animating.
 		const i = (this.animLeft && this.faces.length > 1) ? (this.tick >> 2) & 1 : 0;
-		if (this.cast && this.faces[i]) this.runs(this.cast.heads);
+		if (this.cast && this.faces[i]) this.runs(false);
 		if (this.faces[i])
 			render.drawDCI(this.faces[i], CX - ((104 + this.faceSet) * s >> 1), CY - ((106 + i) * s >> 1));
 	},
@@ -828,8 +829,8 @@ const face = {
 		render.end();
 		render.begin();
 		if (this.cast) {
-			this.runs(this.cast.heads, this.under);
-			this.runs(this.cast.tongues, this.under);
+			this.runs(false, this.under);
+			this.runs(true, this.under);
 		}
 		for (const key in this.shadows) {
 			const shadow = this.shadows[key];
@@ -875,10 +876,11 @@ const face = {
 	trace(n, angle, px, py, sx, sy) {
 		const cos = Math.cos(angle), sin = Math.sin(angle), pieces = this.shapes[n].split("!");
 		for (let p = 0; p < pieces.length; p++) {
-			const piece = pieces[p], points = pieces[p] = [];
+			const piece = pieces[p], points = pieces[p] = new Float32Array(piece.length);
 			for (let i = 0; i < piece.length; i += 2) {
 				const a = (piece.charCodeAt(i) - 37) * sx - px, b = (piece.charCodeAt(i + 1) - 37) * sy - py;
-				points.push(a * cos + b * sin + px, b * cos - a * sin + py);
+				points[i] = a * cos + b * sin + px;
+				points[i + 1] = b * cos - a * sin + py;
 			}
 		}
 		return pieces;
@@ -919,6 +921,9 @@ const face = {
 	// the shape moved down, minus the shape (less `trim` px, which go under its outline).
 	// Where two shadows meet they don't darken twice: the tongue's leaves out the head's,
 	// and what the ball's own shadow covers.
+	// The rectangles go straight into one fixed block, used again every minute: [x, y, w, h],
+	// up to 100 for the head, then up to 100 for the tongue. A plain array takes 16 bytes a
+	// number while it grows, which overflowed the 16 KB pool and crashed the face.
 	headShadow(n, left, top, scale, down, trim, tongue) {
 		const s = render.width / 260, CX = render.width >> 1;
 		const mouth = (render.height >> 1) + Math.round(52 * s), drop = Math.round(8 * s);
@@ -950,19 +955,28 @@ const face = {
 			return list;
 		};
 		const moved = (runs, by) => runs.map(y => y + by);
-		// Add a column's runs to a shadow: [x, y, w, h...], widening the last few if they match.
-		const add = (shadow, x, runs) => {
-			const start = shadow.length;
+		const tile = this.cast?.tile ?? new Bitmap(64, 16, Bitmap.Gray4, new Uint8Array(256).fill(0xAA).buffer, 0);
+		const rects = this.cast?.rects ?? new Int16Array(800);
+		// Add a column's runs, widening the last few rectangles if they match. `start` is the
+		// first free place, `first` where this shadow begins. Returns the next free place.
+		const add = (first, start, x, runs) => {
+			let end = start;
 			for (let i = 0; i < runs.length; i += 2) {
 				const y = runs[i], h = runs[i + 1] - y;
-				let k = Math.max(start - 24, 0);
-				while (k < start && (shadow[k] + shadow[k + 2] !== x || shadow[k + 1] !== y || shadow[k + 3] !== h || shadow[k + 2] === 64)) k += 4;
-				if (k < start) shadow[k + 2]++;
-				else shadow.push(x, y, 1, h);
+				let k = Math.max(start - 24, first);
+				while (k < start && (rects[k] + rects[k + 2] !== x || rects[k + 1] !== y || rects[k + 3] !== h || rects[k + 2] === 64)) k += 4;
+				if (k < start) rects[k + 2]++;
+				else if (end < first + 400) {
+					rects[end++] = x;
+					rects[end++] = y;
+					rects[end++] = 1;
+					rects[end++] = h;
+				}
 			}
+			return end;
 		};
-		const head = this.trace(n, 0, 0, 0, scale, 2 * s)[0], heads = [], tongues = [];
-		let shaft, ball;
+		const head = this.trace(n, 0, 0, 0, scale, 2 * s)[0];
+		let shaft, ball, heads = 0, tongues = 400;
 		if (tongue) {
 			const { turn, px, tip, end } = tongue;
 			shaft = this.trace(13, turn, px, end, s, 2 * end / 152)[0];
@@ -971,25 +985,22 @@ const face = {
 		for (let x = 0; x < render.width; x++) {
 			const face = Math.abs(x - CX) > 76 * s ? [] : cuts(head, left, top, x);
 			const under = minus(moved(face, down), face, 0, trim);
-			add(heads, x, under);
+			heads = add(0, heads, x, under);
 			if (!tongue) continue;
 			const { px, tip, end } = tongue, line = cuts(shaft, CX - px, mouth - end, x);
 			if (!line.length) continue;
 			let runs = minus(moved(line, drop), line, 0, 2);
 			runs = minus(runs, cuts(ball, CX - px, mouth - tip, x), drop, 0);
-			add(tongues, x, minus(runs, under, 0, 0));
+			tongues = add(400, tongues, x, minus(runs, under, 0, 0));
 		}
-		return {
-			heads: Int16Array.from(heads), tongues: Int16Array.from(tongues),
-			tile: new Bitmap(64, 16, Bitmap.Gray4, new Uint8Array(256).fill(0xAA).buffer, 0)
-		};
+		return { rects, heads, tongues, tile };
 	},
-	// Paint the rectangles of a shadow: in a solid color, or 33% black.
-	runs(list, color) {
-		const tile = this.cast.tile;
-		for (let i = 0; i < list.length; i += 4) {
-			if (color) render.fillRectangle(color, list[i], list[i + 1], list[i + 2], list[i + 3]);
-			else render.drawBitmap(tile, list[i], list[i + 1], 0, 0, list[i + 2], list[i + 3]);
+	// Paint a shadow's rectangles, the head's or the tongue's: in a solid color, or 33% black.
+	runs(tongue, color) {
+		const { rects, tile } = this.cast, end = tongue ? this.cast.tongues : this.cast.heads;
+		for (let i = tongue ? 400 : 0; i < end; i += 4) {
+			if (color) render.fillRectangle(color, rects[i], rects[i + 1], rects[i + 2], rects[i + 3]);
+			else render.drawBitmap(tile, rects[i], rects[i + 1], 0, 0, rects[i + 2], rects[i + 3]);
 		}
 	},
 	// The shadow of outlined text, plus its degree ring (at `ring`) if it has one.
