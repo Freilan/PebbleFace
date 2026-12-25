@@ -584,7 +584,7 @@ const face = {
 		}
 		// The smiley moves a pixel or two between its pictures, so its shadow starts 4px under it.
 		if (this.faces.length)
-			this.cast ??= this.headShadow(19, CX - (105 * s >> 1), CY - (106 * s >> 1), 2 * s, 6, 4);
+			this.cast ??= this.headShadow(19, CX - (105 * s >> 1), CY - (106 * s >> 1), 2 * s, 8, 4);
 		// The bee is the minute hand.
 		if (minute !== this.beeAt) {
 			const image = this.art(21);
