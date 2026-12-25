@@ -3,7 +3,7 @@
 
   - petals (every frame): writes resources/data/shadow_*.pdc, one solid shape
     each. The watchface gives them the shadow color and turns them into place.
-  - bee, tongue ball and weather icons: prints the text for `shapes` in
+  - bee, weather icons, and Yoshi's heads and tongue: prints the text for `shapes` in
     src/embeddedjs/main.js. The watchface paints these into small bitmaps itself,
     because PebbleOS only blends bitmaps, never shapes.
 
@@ -33,11 +33,16 @@ PETALS = [
 ]
 FIRST_SLOT = 68
 
-# In the order of `shapes` in main.js: the bee, the ball, then weather slots
-# 22-27 and 62-66.
+# In the order of `shapes` in main.js: the bee, the ball, weather slots 22-27 and
+# 62-66, then the tongue's shaft and Yoshi's heads. The left-facing heads are mirror
+# images of the right-facing ones, and all four colors have the same outline.
 SHAPES = ["bee", "Tongue_Ball",
           "icon_cloudy", "icon_pcloudy", "icon_clear", "icon_rain", "icon_snow", "icon_storm",
-          "icon_clear_night", "icon_pcloudy_night", "icon_drizzle", "icon_foggy", "icon_sleet"]
+          "icon_clear_night", "icon_pcloudy_night", "icon_drizzle", "icon_foggy", "icon_sleet",
+          "Tongue_Shaft", "GreenYoshiHead-U", "GreenYoshiHead-UR", "GreenYoshiHead-R",
+          "GreenYoshiHead-DR", "GreenYoshiHead-D"]
+# The big ones are stored at half size (x, y), and with less detail.
+HALVED = {"Tongue_Shaft": (1, 2), **{name: (2, 2) for name in SHAPES if "Yoshi" in name}}
 
 def commands(path):
     """The draw commands of a one-frame PDCS file: (type, stroke width, stroke, fill, open or radius, points)."""
@@ -89,7 +94,7 @@ def write_petal(path, slot, shapes):
 def encode(shapes):
     """Two characters a point (x then y, from "%" = 0), "!" between separate pieces."""
     text = "!".join("".join(chr(37 + int(round(v))) for v in points.flatten()) for points in shapes)
-    assert not set(text) & set("\"\\ "), "a point is too far outside its art"
+    assert not set(text) & set('" '), "a point is too far outside its art"
     return text
 
 def main():
@@ -100,7 +105,9 @@ def main():
         print(f"{name}: {sum(map(len, shapes))} points, {os.path.getsize(os.path.join(root, name))} bytes")
     print("\nFor `shapes` in main.js:")
     for name in SHAPES:
-        print(f'"{encode(outlines(os.path.join(root, name + ".pdc"), 0.7))}",   // {name}')
+        shapes = outlines(os.path.join(root, name + ".pdc"), 1.2 if name in HALVED else 0.7)
+        text = encode([points / HALVED.get(name, 1) for points in shapes])
+        print('"' + text.replace("\\", "\\\\") + f'",   // {name}')
 
 if __name__ == "__main__":
     main()

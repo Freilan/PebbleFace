@@ -67,6 +67,7 @@ const face = {
 	flat: 0, under: 0,                // their colors, from the background color
 	shades: [], shadeAt: [],          // the petals' shadow, 3 copies, and their quarter turns
 	shadows: {},                      // the others: hand, icon, and the date and weather text
+	cast: null,                       // Yoshi's and his tongue's (see yoshiShadow)
 
 	// Animation window after a flick/tap: 32 ticks of 250ms = ~8s.
 	tick: 0, animLeft: 0, animTimer: null,
@@ -303,6 +304,7 @@ const face = {
 		this.shades = [];                           // no shadows while charging
 		this.shadeAt = [];
 		this.shadows = {};
+		this.cast = null;
 		if (on) {
 			if (this.animTimer) Timer.clear(this.animTimer);
 			this.animTimer = null;
@@ -386,7 +388,7 @@ const face = {
 		this.save("settings", set);
 		// Keep only the art this mode uses.
 		if (set.yoshiMode) { this.bee = null; this.beeAt = -1; }
-		else { this.head = this.tongue = this.ball = null; this.headKey = this.tongueAt = -1; }
+		else { this.head = this.tongue = this.ball = this.cast = null; this.headKey = this.tongueAt = -1; }
 		this.setTones();
 		this.shades = [];                           // they may need a new color
 		this.shadeAt = [];
@@ -572,6 +574,7 @@ const face = {
 					this.ballY = CY + mouth - tip;
 					this.tongueAt = minute;
 					this.shadows.hand = this.outlined(1, this.tongueX, this.ballY + drop, turn, px, tip);
+					this.cast = this.yoshiShadow(Math.round(minute / 7.5) % 8, turn, px, tip, end);
 				}
 			}
 			return;
@@ -592,7 +595,10 @@ const face = {
 	drawCenter() {
 		const s = render.width / 260, CX = render.width >> 1, CY = render.height >> 1;
 		if (this.set.yoshiMode) {
+			const cast = this.cast;
+			if (cast && this.head) this.runs(cast.heads);
 			if (this.head) render.drawDCI(this.head, CX - (145 * s >> 1), CY - (145 * s >> 1));
+			if (cast && this.tongue) this.runs(cast.tongues);
 			if (this.tongue) render.drawDCI(this.tongue, this.tongueX, this.tongueY);
 			return;
 		}
@@ -814,6 +820,10 @@ const face = {
 		}
 		render.end();
 		render.begin();
+		if (this.cast) {
+			this.runs(this.cast.heads, this.under);
+			this.runs(this.cast.tongues, this.under);
+		}
 		for (const key in this.shadows) {
 			const shadow = this.shadows[key];
 			if (shadow) render.drawMonochrome(shadow.solid, this.under, undefined, shadow.x, shadow.y);
@@ -829,8 +839,9 @@ const face = {
 		render.end();
 	},
 	// Outlines of the art, made by tools/make_shadows.py: two characters a point (x, y,
-	// from "%" = 0), "!" between separate pieces. The bee, the ball, then the weather
-	// slots 22-27 and 62-66.
+	// from "%" = 0), "!" between separate pieces. The bee, the ball, the weather slots 22-27
+	// and 62-66, then at half size: the tongue's shaft (only y is halved) and Yoshi's head
+	// facing up, up right, right, down right and down.
 	shapes: [
 		"0),2-:0A8I:JADIGODQ?O8R0P+J(C*>%:$6%",   // bee
 		"1%+&')%2&7);2>7<;9>1<+9'",   // Tongue_Ball
@@ -845,20 +856,34 @@ const face = {
 		"E@AB@EAGDIHGIDHB!-@*A)E*G-I0G1D0A!M4K/G.F*D'@%<%5(2,/+,-*/*1'2%4$9&<(>5>9A=>I>M:",   // icon_drizzle
 		"/E-C)C'E&H)J.J0H!OFMCA@4D2G3J6JAGLJOH!O2M.I,H)E&A$;$7&4+1*.+,.,0'3&8(<'='@(B+B1A==KANAP=N:O7",   // icon_foggy
 		"?&8&5(2,/,,-*2'3$7%<(>(C,D0?/B0E/H1J4J6M9M;J?J@FBHEGI>M9M4K1G.F*C(",   // icon_sleet
+		"8%*%*m1q8m",   // Tongue_Shaft
+		"C%;'5-36/9(B'H(Q+V3^6d:iBmMmUk^c_`iSkEi@f<_6^/[*V&O%I&",   // GreenYoshiHead-U
+		";%5*3/15-7,9+<,@(D$N$R%U-`.g1j6k?jJmSlYh]af\\kUnNnGl@h8e5^1T/R+O'K&G)B%>%",   // GreenYoshiHead-UR
+		"A%='8+4249-;,>,D+G%M$P&S.Y.a/c2f;fCkKmRlWiXg`deai\\kXnOmGj@e9_5Z4U3O4N/O,M)J&",   // GreenYoshiHead-R
+		"<%8(3-26.9-;-C'I&O(S.Y/_2c6d<d>eAhGlLmPmVjYe_ce_h[kTlOkEh?a8]5S3R,N'K'H'A%",   // GreenYoshiHead-DR
+		"C%='9+626;0@-D+J+O,T/Z9c=iEmKmOmTjXg[`dYgRgIdB\\:\\3X)V'P%I&",   // GreenYoshiHead-D
 	],
-	// The shadow of shape n, turned about (px, py) just like its image drawn at (x, y).
-	outlined(n, x, y, angle, px, py) {
-		const s = render.width / 260, cos = Math.cos(angle), sin = Math.sin(angle);
-		const pieces = this.shapes[n].split("!");
-		let left = 999, top = 999, right = -999, bottom = -999;
+	// The points of shape n, scaled and turned just like its image: [x, y, x, y...] a piece.
+	trace(n, angle, px, py, sx, sy) {
+		const cos = Math.cos(angle), sin = Math.sin(angle), pieces = this.shapes[n].split("!");
 		for (let p = 0; p < pieces.length; p++) {
 			const piece = pieces[p], points = pieces[p] = [];
 			for (let i = 0; i < piece.length; i += 2) {
-				const a = (piece.charCodeAt(i) - 37) * s - px, b = (piece.charCodeAt(i + 1) - 37) * s - py;
-				const u = a * cos + b * sin + px, v = b * cos - a * sin + py;
-				points.push(u, v);
-				left = Math.min(left, u); right = Math.max(right, u);
-				top = Math.min(top, v); bottom = Math.max(bottom, v);
+				const a = (piece.charCodeAt(i) - 37) * sx - px, b = (piece.charCodeAt(i + 1) - 37) * sy - py;
+				points.push(a * cos + b * sin + px, b * cos - a * sin + py);
+			}
+		}
+		return pieces;
+	},
+	// The shadow of shape n, turned about (px, py) just like its image drawn at (x, y).
+	outlined(n, x, y, angle, px, py) {
+		const s = render.width / 260, pieces = this.trace(n, angle, px, py, s, s);
+		let left = 999, top = 999, right = -999, bottom = -999;
+		for (let p = 0; p < pieces.length; p++) {
+			const points = pieces[p];
+			for (let i = 0; i < points.length; i += 2) {
+				left = Math.min(left, points[i]); right = Math.max(right, points[i]);
+				top = Math.min(top, points[i + 1]); bottom = Math.max(bottom, points[i + 1]);
 			}
 		}
 		left = Math.floor(left); top = Math.floor(top);
@@ -879,6 +904,77 @@ const face = {
 			}
 		}
 		return this.bitmaps(x + left, y + top, w, h, bits);
+	},
+	// Yoshi's own shadow, 10px down, and his tongue's, 8px. As bitmaps they'd take 9 KB, so
+	// only the parts that show are kept, as rectangles: for each column of pixels, the
+	// shape moved down, minus the shape. Where two shadows meet they don't darken twice:
+	// the tongue's leaves out the head's, and what the ball's own shadow covers.
+	yoshiShadow(facing, turn, px, tip, end) {
+		const s = render.width / 260, CX = render.width >> 1, CY = render.height >> 1;
+		const size = 145 * s >> 1, flip = facing > 4, down = Math.round(10 * s), drop = Math.round(8 * s);
+		// Where a shape is in screen column x: [from, to, from, to...]
+		const cuts = (points, dx, dy, x) => {
+			const list = [], mid = x + 0.5 - dx;
+			for (let i = 0, j = points.length - 2; i < points.length; j = i, i += 2) {
+				const u = points[i], was = points[j];
+				if (u <= mid !== was <= mid)
+					list.push(Math.round(points[i + 1] + (mid - u) * (points[j + 1] - points[i + 1]) / (was - u)) + dy);
+			}
+			return list.sort((a, b) => a - b);
+		};
+		// Take `holes` (moved down, and shortened by `trim`) out of `runs`.
+		const minus = (runs, holes, move, trim) => {
+			const list = [];
+			for (let i = 0; i < runs.length; i += 2) {
+				let from = runs[i];
+				const to = runs[i + 1];
+				for (let j = 0; j < holes.length; j += 2) {
+					const a = holes[j] + move, b = holes[j + 1] + move - trim;
+					if (b <= from || a >= to) continue;
+					if (a > from) list.push(from, a);
+					from = b;
+				}
+				if (from < to) list.push(from, to);
+			}
+			return list;
+		};
+		const moved = (runs, by) => runs.map(y => y + by);
+		// Add a column's runs to a shadow: [x, y, w, h...], widening the last few if they match.
+		const add = (shadow, x, runs) => {
+			const start = shadow.length;
+			for (let i = 0; i < runs.length; i += 2) {
+				const y = runs[i], h = runs[i + 1] - y;
+				let k = Math.max(start - 24, 0);
+				while (k < start && (shadow[k] + shadow[k + 2] !== x || shadow[k + 1] !== y || shadow[k + 3] !== h || shadow[k + 2] === 64)) k += 4;
+				if (k < start) shadow[k + 2]++;
+				else shadow.push(x, y, 1, h);
+			}
+		};
+		const head = this.trace(14 + (flip ? 8 - facing : facing), 0, 0, 0, flip ? -2 * s : 2 * s, 2 * s)[0];
+		const shaft = this.trace(13, turn, px, end, s, 2 * end / 152)[0], ball = this.trace(1, turn, px, tip, s, s)[0];
+		const heads = [], tongues = [], mouth = CY + Math.round(52 * s);
+		for (let x = 0; x < render.width; x++) {
+			const face = Math.abs(x - CX) > size + 3 ? [] : cuts(head, CX - size + (flip ? 144 * s : 0), CY - size, x);
+			const under = minus(moved(face, down), face, 0, 2);     // 2px go under his outline
+			add(heads, x, under);
+			const tongue = cuts(shaft, CX - px, mouth - end, x);
+			if (!tongue.length) continue;
+			let runs = minus(moved(tongue, drop), tongue, 0, 2);
+			runs = minus(runs, cuts(ball, CX - px, mouth - tip, x), drop, 0);
+			add(tongues, x, minus(runs, under, 0, 0));
+		}
+		return {
+			heads: Int16Array.from(heads), tongues: Int16Array.from(tongues),
+			tile: new Bitmap(64, 16, Bitmap.Gray4, new Uint8Array(256).fill(0xAA).buffer, 0)
+		};
+	},
+	// Paint the rectangles of a shadow: in a solid color, or 33% black.
+	runs(list, color) {
+		const tile = this.cast.tile;
+		for (let i = 0; i < list.length; i += 4) {
+			if (color) render.fillRectangle(color, list[i], list[i + 1], list[i + 2], list[i + 3]);
+			else render.drawBitmap(tile, list[i], list[i + 1], 0, 0, list[i + 2], list[i + 3]);
+		}
 	},
 	// The shadow of outlined text, plus its degree ring (at `ring`) if it has one.
 	// Copied out of the font, because text can't be drawn into a bitmap.

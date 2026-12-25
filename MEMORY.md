@@ -19,11 +19,11 @@ The table is estimated from running this script in Moddable's own JS engine on a
 calibrated against June's on-watch logs.
 
 **Drop shadows (December 2026, estimated on a computer, not yet on a watch):** the
-script grew by 7 KB, and the shadows' own bitmaps and shapes take about 4 KB (3.6 of it
+script grew by 10 KB (3 of it for Yoshi's head and tongue), and the shadows' own bitmaps and shapes take about 4 KB (3.6 of it
 in the string pool, none while charging). To make room, charging and the petal
 catch-up now run the GC more often: their busiest moments need about 10 KB less on
 Emery and 8 KB less on Gabbro (charging), and 4 KB less (catch-up). So the tightest
-mode, charging on Emery, should end up with a little more room than before.
+mode, charging on Emery, should end up with about as much room as before.
 
 ## Rules
 
@@ -64,5 +64,9 @@ the background, are plain shapes (`shadow_*.pdc`), and the shadows of the bee, d
 weather are small bitmaps with 33% black pixels, made by the script when they change.
 The steps are listed above `setTones()` in `main.js`.
 
-After changing petal, bee, tongue ball or weather art, run `tools/tag_pdcs.py`, then
+Yoshi's head (10px down) and tongue (8px) would take 9 KB as bitmaps, so `yoshiShadow()`
+keeps only the parts that show, as up to about 190 rectangles (1.5 KB), and paints them
+from one small 33% black tile. It's worked out once a minute, before painting.
+
+After changing petal, bee, weather or Yoshi art, run `tools/tag_pdcs.py`, then
 `tools/make_shadows.py`, and paste the lines it prints into `shapes` in `main.js`.
