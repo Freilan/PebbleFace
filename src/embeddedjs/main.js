@@ -13,6 +13,7 @@
 import Poco from "commodetto/Poco";
 import parseBMF from "commodetto/parseBMF";
 import parseRLE from "commodetto/parseRLE";
+import Bitmap from "commodetto/Bitmap";
 import Timer from "timer";
 import Accelerometer from "embedded:sensor/Accelerometer";
 import Battery from "embedded:sensor/Battery";
@@ -60,6 +61,12 @@ const face = {
 	head: null, headKey: -1,
 	tongue: null, ball: null, tongueAt: -1, tongueX: 0, tongueY: 0, ballY: 0,
 	icon: null, iconKey: -1,
+	info: [],         // what the date and weather show, and where (see layout)
+
+	// Shadows (see "Shadows" below).
+	flat: 0, under: 0,                // their colors, from the background color
+	shades: [], shadeAt: [],          // the petals' shadow, 3 copies, and their quarter turns
+	shadows: {},                      // the others: hand, icon, and the date and weather text
 
 	// Animation window after a flick/tap: 32 ticks of 250ms = ~8s.
 	tick: 0, animLeft: 0, animTimer: null,
@@ -85,9 +92,10 @@ const face = {
 	//   21 bee   22-27 weather (cloudy, pcloudy, clear, rain, snow, storm)
 	//   28-59 Yoshi heads (4 colors x 8 directions)   60 tongue shaft   61 its ball
 	//   62-66 more weather (clear night, pcloudy night, drizzle, foggy, sleet)
-	//   67 petal_fold
+	//   67 petal_fold   68 petal shadow   69-71 falling, 72-74 growing, 75 folded
 	slotOf(image) {
 		const w = image.width, h = image.height;
+		if (h === 131) return w;
 		if (h === 130) return w >= 60 ? w - 60 : w === 53 ? 67 : w - 44;
 		if (h === 106 || h === 107) return 9 + (w - 104) * 2 + h - 106;
 		if (w >= 145) return 28 + (w - 145) * 8 + h - 145;
@@ -131,19 +139,19 @@ const face = {
 	scan() {
 		if (this.scanned) return;
 		this.scanned = true;
-		const found = new Uint8Array(68);
+		const found = new Uint8Array(76);
 		let id = 1;
 		const step = () => {
 			this.clean();
-			for (let n = 0; n < 3 && id <= 69; n++, id++) {     // 68 images + the menu icon
+			for (let n = 0; n < 3 && id <= 77; n++, id++) {     // 76 images + the menu icon
 				try { found[this.slotOf(new Poco.PebbleDrawCommandSequence(id))] = id; } catch { }
 			}
-			if (id <= 69) {
+			if (id <= 77) {
 				Timer.set(step);
 				return;
 			}
 			this.res = found;
-			this.save("resmap2", Array.from(found));
+			this.save("resmap3", Array.from(found));
 			if (this.charging) {                    // it started with no art: start over
 				this.charging = false;
 				this.setCharging(true);
@@ -217,7 +225,7 @@ const face = {
 			this.plan.push({
 				h, grow,
 				pos: h === 0 ? 12 : h === 12 ? 1 : h < 12 ? h + 1 : h - 12,
-				frame: -1, image: null
+				frame: -1, image: null, shade: null
 			});
 		}
 		this.planStart = Date.now();
@@ -241,10 +249,11 @@ const face = {
 			const frame = Math.min((t / 400) | 0, 3);
 			if (frame === step.frame) continue;
 			step.frame = frame;
-			step.image = null;
+			step.image = step.shade = null;
 			if (frame === 3) continue;
-			step.image = this.turned(this.art((step.grow ? 6 : 3) + frame), (1 - step.pos) * (Math.PI / 6),
-				((step.grow ? 50 : 63) + frame) * s >> 1, 130 * s | 0, s, s);
+			const angle = (1 - step.pos) * (Math.PI / 6), px = ((step.grow ? 50 : 63) + frame) * s >> 1;
+			step.image = this.turned(this.art((step.grow ? 6 : 3) + frame), angle, px, 130 * s | 0, s, s);
+			step.shade = this.tinted(this.turned(this.art((step.grow ? 72 : 69) + frame), angle, px, 130 * s | 0, s, s));
 		}
 		playing = playing && this.plan.some(step => step.frame !== 3);
 		if (!playing) {
@@ -253,7 +262,8 @@ const face = {
 			if (this.animLeft) this.animLeft = 35;
 		}
 		this.draw();
-		new ArrayBuffer(2048);                      // keep the GC running
+		// Keep the GC running. Small asks: one that doesn't fit would abort the app.
+		for (let i = 0; i < 4; i++) new ArrayBuffer(2048);
 	},
 	endCascade() {
 		Timer.clear(this.planTimer);
@@ -290,6 +300,9 @@ const face = {
 		this.spunAt = [];
 		this.spunBase = -1;
 		this.moving = [];
+		this.shades = [];                           // no shadows while charging
+		this.shadeAt = [];
+		this.shadows = {};
 		if (on) {
 			if (this.animTimer) Timer.clear(this.animTimer);
 			this.animTimer = null;
@@ -324,6 +337,7 @@ const face = {
 		this.chargeTick = 0;
 		this.moving = [];
 		for (let i = this.still.length; i < 6; i++) this.still.push(this.art(i < 3 ? 6 + i : i));
+		this.clean();                               // the art that only shrunk copies are kept of
 		this.draw();
 		if (!this.covered) this.chargeNext();
 	},
@@ -350,7 +364,9 @@ const face = {
 			const from = Date.now();
 			this.chargeTick += this.filling ? Math.min((from - last) / 85, 3) : 1;
 			this.draw();
-			new ArrayBuffer(4096);                  // keep the GC running
+			// Run the GC every frame: each one drops two turned petals, and this is the
+			// tightest mode for memory, above all on the Time 2, which keeps shrunk copies.
+			for (let i = 0; i < 3; i++) new ArrayBuffer(4096);
 			this.chargeNext(Date.now() - from);
 		}, Math.max(pace - took, 70));
 	},
@@ -371,6 +387,10 @@ const face = {
 		// Keep only the art this mode uses.
 		if (set.yoshiMode) { this.bee = null; this.beeAt = -1; }
 		else { this.head = this.tongue = this.ball = null; this.headKey = this.tongueAt = -1; }
+		this.setTones();
+		this.shades = [];                           // they may need a new color
+		this.shadeAt = [];
+		this.moving = [];
 		this.loadFace();
 		this.draw();
 	},
@@ -400,12 +420,27 @@ const face = {
 		try {
 			if (this.charging) this.drawCharging();
 			else {
-				const move = this.hourPetal();      // may load art, so before painting
+				const move = this.hourPetal();      // these load art, so before painting
+				this.loadCenter();
+				this.layout();
 				this.drawBackground();
+				this.drawShadows(move);
 				this.drawPetals(move);
 				render.begin();
 				this.drawCenter();
+				render.end();
+				for (const key in this.shadows) if (key !== "hand") this.shade(this.shadows[key]);
+				render.begin();
 				this.drawInfo();
+				render.end();
+				this.shade(this.shadows.hand);
+				// The minute hand goes on top of the date and weather: the bee, or the
+				// ball of Yoshi's tongue.
+				render.begin();
+				if (!this.set.yoshiMode) {
+					if (this.bee) render.drawDCI(this.bee, this.beeX, this.beeY);
+				}
+				else if (this.ball) render.drawDCI(this.ball, this.tongueX, this.ballY);
 				render.end();
 			}
 		} catch {
@@ -498,9 +533,16 @@ const face = {
 			render.end();
 		}
 	},
-	drawCenter() {
+	// The art for the middle: Yoshi's head and tongue, or the bee.
+	// And the petals' shadow: 3 copies, each only ever turned by quarter turns (exact).
+	loadCenter() {
 		if (!this.res) return;
 		const s = render.width / 260, CX = render.width >> 1, CY = render.height >> 1;
+		const drop = Math.round(6 * s);
+		for (let k = 0; k < 3; k++) {
+			this.shades[k] ??= this.tinted(this.turned(this.art(68), -k * (Math.PI / 6), 60 * s >> 1, 130 * s | 0, s, s));
+			this.shadeAt[k] ??= 0;
+		}
 		const minute = this.date.getMinutes(), angle = minute * Math.PI / 30;
 		if (this.set.yoshiMode) {
 			// Head: the nearest of 8 directions to the minute.
@@ -529,17 +571,11 @@ const face = {
 					this.tongueY = CY + mouth - end;
 					this.ballY = CY + mouth - tip;
 					this.tongueAt = minute;
+					this.shadows.hand = this.outlined(1, this.tongueX, this.ballY + drop, turn, px, tip);
 				}
 			}
-			if (this.head) render.drawDCI(this.head, CX - (145 * s >> 1), CY - (145 * s >> 1));
-			if (this.tongue) render.drawDCI(this.tongue, this.tongueX, this.tongueY);
-			// The ball is drawn last, in drawInfo, so it's on top of the date and weather.
 			return;
 		}
-		// Smiley, flipping between its 2 frames about once a second while animating.
-		const i = (this.animLeft && this.faces.length > 1) ? (this.tick >> 2) & 1 : 0;
-		if (this.faces[i])
-			render.drawDCI(this.faces[i], CX - ((104 + this.faceSet) * s >> 1), CY - ((106 + i) * s >> 1));
 		// The bee is the minute hand.
 		if (minute !== this.beeAt) {
 			const image = this.art(21);
@@ -549,13 +585,38 @@ const face = {
 				this.beeX = Math.round(CX + r * Math.sin(angle)) - p;
 				this.beeY = Math.round(CY - r * Math.cos(angle)) - p;
 				this.beeAt = minute;
+				this.shadows.hand = this.outlined(0, this.beeX, this.beeY + drop, Math.PI - angle, p, p);
 			}
 		}
-		// It's drawn last, in drawInfo, so it's on top of the date and weather.
+	},
+	drawCenter() {
+		const s = render.width / 260, CX = render.width >> 1, CY = render.height >> 1;
+		if (this.set.yoshiMode) {
+			if (this.head) render.drawDCI(this.head, CX - (145 * s >> 1), CY - (145 * s >> 1));
+			if (this.tongue) render.drawDCI(this.tongue, this.tongueX, this.tongueY);
+			return;
+		}
+		// Smiley, flipping between its 2 frames about once a second while animating.
+		const i = (this.animLeft && this.faces.length > 1) ? (this.tick >> 2) & 1 : 0;
+		if (this.faces[i])
+			render.drawDCI(this.faces[i], CX - ((104 + this.faceSet) * s >> 1), CY - ((106 + i) * s >> 1));
 	},
 	// Date and weather: on the side petals (round), or in the corners (Time 2).
-	drawInfo() {
+	// Works out what goes where, with the shadows. drawInfo paints it.
+	layout() {
 		const W = render.width, H = render.height, s = W / 260, round = W === H, set = this.set;
+		const old = this.shadows, drop = Math.round(4 * s);
+		this.shadows = { hand: old.hand };
+		this.info = [];
+		const add = (name, string, x, y, ring) => {
+			this.info.push({ string, x, y, ring });
+			let shadow = old[name];
+			if (shadow?.key !== string) shadow = this.lettering(string, ring);
+			if (!shadow) return;
+			shadow.x = x - 2;                       // the text has a 2px outline
+			shadow.y = y - 2 + drop;
+			this.shadows[name] = shadow;
+		};
 		const CX = W >> 1, CY = H >> 1, half = font.height >> 1, date = this.date;
 		// Side petals' middles. In Yoshi mode the text moves out 10px to clear his head.
 		const out = round && set.yoshiMode ? 10 : 0, r = Math.round(W * 0.31);
@@ -566,12 +627,12 @@ const face = {
 				+ " " + String(date.getDate()).padStart(2, "0");
 			const dayW = render.getTextWidth(day, font), monthW = render.getTextWidth(month, font);
 			if (round) {
-				this.text(day, CX - dx - (dayW >> 1) - out, upY - half);
-				this.text(month, CX - r - (monthW >> 1) - 5 - out, CY - half);
+				add("day", day, CX - dx - (dayW >> 1) - out, upY - half);
+				add("month", month, CX - r - (monthW >> 1) - 5 - out, CY - half);
 			}
 			else {
-				this.text(day, 10, H - 10 - font.height);
-				this.text(month, W - 10 - monthW, H - 10 - font.height);
+				add("day", day, 10, H - 10 - font.height);
+				add("month", month, W - 10 - monthW, H - 10 - font.height);
 			}
 		}
 		if (set.showWeather) {
@@ -579,14 +640,7 @@ const face = {
 			const temp = this.weather ? String(Math.round(set.useFahrenheit ? c * 0.18 + 32 : c / 10)) : "--";
 			const w = render.getTextWidth(temp, font);
 			const x = round ? CX + dx - (w + 11 >> 1) + 5 + out : 10, y = round ? upY - half : 10;
-			this.text(temp, x, y);
-			// Degree ring, drawn by hand: the font has no such glyph.
-			const white = render.makeColor(255, 255, 255), dx9 = x + w + 2;
-			render.fillRectangle(white, dx9, y + 1, 9, 9);
-			render.fillRectangle(render.makeColor(0, 0, 0), dx9 + 1, y + 2, 7, 7);
-			render.fillRectangle(white, dx9 + 3, y + 4, 3, 3);
-			for (let i = 0; i < 4; i++)
-				render.fillRectangle(white, dx9 + (i & 1 ? 7 : 1), y + (i & 2 ? 8 : 2), 1, 1);
+			add("temp", temp, x, y, w + 2);
 			if (this.weather && this.res) {
 				// WMO codes: 0 clear, 1-2 some cloud, 3 overcast, 45-48 fog, 51-55 drizzle,
 				// 56-57 and 66-67 freezing rain (sleet), 61-65 rain, 71-77 snow, 80-82 rain
@@ -604,17 +658,37 @@ const face = {
 				const iw = (slot === 23 || slot === 63 || slot === 65 ? 45 : 40) * s;
 				const ih = (slot === 22 ? 30 : 40) * s;
 				if (this.icon) {
-					if (round) render.drawDCI(this.icon, CX + r - (iw >> 1) + out, CY - (ih >> 1));
-					else render.drawDCI(this.icon, W - 10 - (iw | 0), 10);
+					const x = round ? CX + r - (iw >> 1) + out : W - 10 - (iw | 0), y = round ? CY - (ih >> 1) : 10;
+					this.info.push({ icon: this.icon, x, y });
+					let shadow = old.icon;
+					if (shadow?.key !== slot || shadow.at !== x) {
+						shadow = this.outlined(slot < 62 ? slot - 20 : slot - 54, x, y + drop, 0, 0, 0);
+						shadow.key = slot;
+						shadow.at = x;
+					}
+					this.shadows.icon = shadow;
 				}
 			}
 		}
-		// The minute hand goes on top of the date and weather: the bee, or the ball
-		// of Yoshi's tongue.
-		if (!set.yoshiMode) {
-			if (this.bee) render.drawDCI(this.bee, this.beeX, this.beeY);
+	},
+	drawInfo() {
+		const white = render.makeColor(255, 255, 255), black = render.makeColor(0, 0, 0);
+		for (let n = 0; n < this.info.length; n++) {
+			const { icon, string, x, y, ring } = this.info[n];
+			if (icon) {
+				render.drawDCI(icon, x, y);
+				continue;
+			}
+			this.text(string, x, y);
+			if (!ring) continue;
+			// Degree ring, drawn by hand: the font has no such glyph.
+			const left = x + ring;
+			render.fillRectangle(white, left, y + 1, 9, 9);
+			render.fillRectangle(black, left + 1, y + 2, 7, 7);
+			render.fillRectangle(white, left + 3, y + 4, 3, 3);
+			for (let i = 0; i < 4; i++)
+				render.fillRectangle(white, left + (i & 1 ? 7 : 1), y + (i & 2 ? 8 : 2), 1, 1);
 		}
-		else if (this.ball) render.drawDCI(this.ball, this.tongueX, this.ballY);
 	},
 	// Black text with a 2px white outline.
 	text(string, x, y) {
@@ -678,14 +752,190 @@ const face = {
 		let move = this.moving[i];
 		if (move?.pos !== pos || !move.image) {
 			const s = render.width / 260, px = (i < 3 ? 50 + i : i < 6 ? 60 + i : 50) * s >> 1;
+			const angle = (1 - pos) * (Math.PI / 6), py = 130 * s | 0;
 			move = this.moving[i] = {
 				pos, px,
-				image: this.turned(this.still ? this.still[i] : this.art(i < 3 ? 6 + i : i < 6 ? i : 67), (1 - pos) * (Math.PI / 6), px, 130 * s | 0, s, s)
+				image: this.turned(this.still ? this.still[i] : this.art(i < 3 ? 6 + i : i < 6 ? i : 67), angle, px, py, s, s),
+				shade: this.charging ? null
+					: this.tinted(this.turned(this.art(i < 3 ? 72 + i : i < 6 ? 66 + i : 75), angle, px, py, s, s))
 			};
 		}
 		return move;
 	},
 
+	// ── Shadows ─────────────────────────────────────────────────
+	// Everything casts a shadow straight down, a shade darker than what it lands on.
+	// PebbleOS never blends shapes, but it does blend bitmaps: 33% black turns a
+	// white petal light gray. On the background that's too faint, so there the
+	// shadow is first painted in a solid color, before the petals can cover it:
+	//   1. background   2. petals' shadows (they only ever land on the background)
+	//   3. the other shadows, solid   4. petals and face
+	//   5. the other shadows again, 33% black   6. date, weather, bee
+	// Step 3 uses the color that step 5 turns into exactly the petals' shadow color.
+
+	// The shadow color for a background: red, green and blue one step (of 4) darker,
+	// which keeps the hue. When that would lose a bright color's faint channel
+	// (FF5500 would turn plain red), the channel stays.
+	setTones() {
+		const c = [16, 8, 0].map(shift => this.set.bg >> shift + 6 & 3);
+		const keep = Math.min(c[0], c[1], c[2]) === 0 && Math.max(c[0], c[1], c[2]) === 3;
+		for (let i = 0; i < 3; i++) if (c[i] > 1 || !keep) c[i] = Math.max(c[i] - 1, 0);
+		this.flat = render.makeColor(c[0] * 85, c[1] * 85, c[2] * 85);
+		for (let i = 0; i < 3; i++) if (c[i]) c[i]++;
+		this.under = render.makeColor(c[0] * 85, c[1] * 85, c[2] * 85);
+	},
+	// Give a petal's shadow (one solid shape) its color.
+	tinted(image) {
+		return image && image.process(command => { command.fill = this.flat; });
+	},
+	// The petals' shadows, then the others in solid color.
+	drawShadows(move) {
+		const s = render.width / 260, CX = render.width >> 1, h = this.shown;
+		const y = (render.height >> 1) - (130 * s | 0) + Math.round(6 * s);
+		render.begin();
+		for (let pos = 1; pos <= 12; pos++) {
+			// At 12 o'clock the petal covers its own shadow.
+			let on = pos > 1 && (h === 12 || (h < 12 ? pos <= h + 1 : pos >= h - 11));
+			for (let i = 0; i < this.plan.length; i++) {
+				const step = this.plan[i];
+				if (step.pos !== pos) continue;
+				if (step.shade) render.drawDCI(step.shade, CX - (((step.grow ? 50 : 63) + step.frame) * s >> 1), y);
+				if (step.grow && step.frame >= 0 && step.frame < 3) on = false;
+			}
+			if (pos === move?.pos) {
+				if (move.shade) render.drawDCI(move.shade, CX - move.px, y);
+				continue;
+			}
+			const k = (pos - 1) % 3, quarter = (pos - 1) / 3 | 0, image = this.shades[k];
+			if (!on || !image) continue;
+			image.rotate((this.shadeAt[k] - quarter) * (Math.PI / 2), 60 * s >> 1, 130 * s | 0);
+			this.shadeAt[k] = quarter;
+			render.drawDCI(image, CX - (60 * s >> 1), y);
+		}
+		render.end();
+		render.begin();
+		for (const key in this.shadows) {
+			const shadow = this.shadows[key];
+			if (shadow) render.drawMonochrome(shadow.solid, this.under, undefined, shadow.x, shadow.y);
+		}
+		render.end();
+	},
+	// Darken what's already on the screen. In its own begin/end, because drawing one
+	// of our own bitmaps holds off the garbage collector until the end.
+	shade(shadow) {
+		if (!shadow) return;
+		render.begin();
+		render.drawBitmap(shadow.shade, shadow.x, shadow.y);
+		render.end();
+	},
+	// Outlines of the art, made by tools/make_shadows.py: two characters a point (x, y,
+	// from "%" = 0), "!" between separate pieces. The bee, the ball, then the weather
+	// slots 22-27 and 62-66.
+	shapes: [
+		"0),2-:0A8I:JADIGODQ?O8R0P+J(C*>%:$6%",   // bee
+		"1%+&')%2&7);2>7<;9>1<+9'",   // Tongue_Ball
+		"M4K0G.F*C'<%5(2,/,,-*0*2%5$9&=*?H?L;",   // icon_cloudy
+		"#7#:&<,;.8.6+5%5!23/80</@,A*E)H+K0MMMQJSFRBP>L<K9I6D4?4=18051!))'+(.-2012/1,,(!G(D(?,>.@1C1H-I+!8#6$4&5-8/:.;+;%",   // icon_pcloudy
+		"8B6C5F5L8N;N<K<E!@@?B@DDIHHIFHCD?!1@-?)C(F)H-I1E2B!B7C:F<L<N8M6J5E5!#7$:'<-</8.6,5&5!905123091<3?9A?>A8@5=2!))(+)..2112/1,-(!H(D(@,?.@1D2H-I+!8#6$5'5-8/;.<+<%",   // icon_clear
+		"@%8&5(2,/+,-*/*1&3%6$9&<,?)E+H/G3?5?1K1M3N6N7L<>=?;F=H?HBFE>I>M9M4L0G.F*D'",   // icon_rain
+		"<%6'2,/,,-*2%5$:%=)@(C)F-F/H1I3H4F7F9E8H8J:K=K>M@NBMDKGKIIHEIDHAC?H?K=M9M4K0G.F*C(@&",   // icon_snow
+		"=%7'2,/,,-*2%5$8%<(>3?0B1E9N;N>M?J9D@?I>L;M7K1G.F*B'",   // icon_storm
+		"8&6(<2;98>2A*B)C.H8J>IDEG?H8E/A*",   // icon_clear_night
+		"1%1'6.5428-:%;$=(@,A)E+K0MKMOLQJSFQ?L<L9I6B4A.;(",   // icon_pcloudy_night
+		"E@AB@EAGDIHGIDHB!-@*A)E*G-I0G1D0A!M4K/G.F*D'@%<%5(2,/+,-*/*1'2%4$9&<(>5>9A=>I>M:",   // icon_drizzle
+		"/E-C)C'E&H)J.J0H!OFMCA@4D2G3J6JAGLJOH!O2M.I,H)E&A$;$7&4+1*.+,.,0'3&8(<'='@(B+B1A==KANAP=N:O7",   // icon_foggy
+		"?&8&5(2,/,,-*2'3$7%<(>(C,D0?/B0E/H1J4J6M9M;J?J@FBHEGI>M9M4K1G.F*C(",   // icon_sleet
+	],
+	// The shadow of shape n, turned about (px, py) just like its image drawn at (x, y).
+	outlined(n, x, y, angle, px, py) {
+		const s = render.width / 260, cos = Math.cos(angle), sin = Math.sin(angle);
+		const pieces = this.shapes[n].split("!");
+		let left = 999, top = 999, right = -999, bottom = -999;
+		for (let p = 0; p < pieces.length; p++) {
+			const piece = pieces[p], points = pieces[p] = [];
+			for (let i = 0; i < piece.length; i += 2) {
+				const a = (piece.charCodeAt(i) - 37) * s - px, b = (piece.charCodeAt(i + 1) - 37) * s - py;
+				const u = a * cos + b * sin + px, v = b * cos - a * sin + py;
+				points.push(u, v);
+				left = Math.min(left, u); right = Math.max(right, u);
+				top = Math.min(top, v); bottom = Math.max(bottom, v);
+			}
+		}
+		left = Math.floor(left); top = Math.floor(top);
+		const w = Math.ceil(right) - left, h = Math.ceil(bottom) - top, pitch = w + 31 >> 5 << 2;
+		const bits = new Uint8Array(pitch * h).fill(255);
+		for (let p = 0; p < pieces.length; p++) {
+			const points = pieces[p], count = points.length;
+			for (let row = 0; row < h; row++) {
+				const mid = top + row + 0.5, cross = [];
+				for (let i = 0, j = count - 2; i < count; j = i, i += 2) {
+					const v = points[i + 1], was = points[j + 1];
+					if (v <= mid !== was <= mid)
+						cross.push(Math.round(points[i] + (mid - v) * (points[j] - points[i]) / (was - v)) - left);
+				}
+				cross.sort((a, b) => a - b);
+				for (let i = 0; i < cross.length; i += 2)
+					for (let c = cross[i]; c < cross[i + 1]; c++) bits[row * pitch + (c >> 3)] &= ~(1 << (c & 7));
+			}
+		}
+		return this.bitmaps(x + left, y + top, w, h, bits);
+	},
+	// The shadow of outlined text, plus its degree ring (at `ring`) if it has one.
+	// Copied out of the font, because text can't be drawn into a bitmap.
+	lettering(string, ring) {
+		const atlas = new Resource("MarkerFelt10-20-alpha.bm4"), head = new Uint8Array(atlas.slice(0, 8));
+		const wide = head[4] << 8 | head[5], gray = head[3] === Bitmap.Gray4;    // else 1 bit a pixel
+		const stride = gray ? wide + 3 >> 2 : wide + 31 >> 5 << 2;
+		const table = new Uint8Array(font.slice(font.position + 4, font.position + 4 + font.charCount * 20));
+		const w = render.getTextWidth(string, font) + (ring ? 15 : 4), h = font.height + 4;
+		const pitch = w + 31 >> 5 << 2, bits = new Uint8Array(pitch * h).fill(255);
+		// Paint a run of pixels (bit 0 is the leftmost), and again 2 and 4px lower.
+		const paint = (line, column, row) => {
+			for (let y = row; y <= row + 4; y += 2) {
+				if (y < 0 || y >= h) continue;
+				let i = y * pitch + (column >> 3), end = (y + 1) * pitch;
+				for (let m = line << (column & 7); m && i < end; m >>>= 8) bits[i++] &= ~m;
+			}
+		};
+		let pen = 0;
+		for (let n = 0; n < string.length; n++) {
+			let at = 0;
+			while (at < table.length && table[at] !== string.charCodeAt(n)) at += 20;
+			if (at >= table.length) continue;
+			const word = i => table[at + i] | table[at + i + 1] << 8;
+			const sx = word(4), sy = word(6), gw = word(8), gh = word(10);
+			const dx = word(12) << 16 >> 16, dy = word(14) << 16 >> 16;
+			const rows = new Uint8Array(atlas.slice(8 + sy * stride, 8 + (sy + gh) * stride));
+			for (let row = 0; row < gh; row++) {
+				let line = 0;
+				for (let c = 0; c < gw; c++) {
+					const x = sx + c, b = rows[row * stride + (gray ? x >> 2 : x >> 3)];
+					if (gray ? (b >> 6 - (x & 3) * 2 & 3) < 2 : !(b >> (x & 7) & 1)) line |= 1 << c;
+				}
+				paint(line | line << 2 | line << 4, Math.max(pen + dx, 0), dy + row);
+			}
+			pen += word(16);
+		}
+		if (ring) for (let y = 3; y < 8; y++) paint(0x1FF, ring + 2, y);
+		const shadow = this.bitmaps(0, 0, w, h, bits);
+		shadow.key = string;
+		return shadow;
+	},
+	// From 1 bit a pixel (0 = shadow), the two bitmaps a shadow needs: that one for the
+	// solid color, and one with 2 bits a pixel (2 = 33% black, 3 = clear).
+	bitmaps(x, y, w, h, bits) {
+		const pitch = w + 31 >> 5 << 2, pairs = new Uint8Array(pitch * 2 * h);
+		for (let i = 0; i < bits.length; i++) {
+			const b = bits[i];
+			pairs[i * 2] = 0xAA | (b & 1) << 6 | (b & 2) << 3 | b & 4 | (b & 8) >> 3;
+			pairs[i * 2 + 1] = 0xAA | (b & 16) << 2 | (b & 32) >> 1 | (b & 64) >> 4 | (b & 128) >> 7;
+		}
+		return {
+			x, y,
+			solid: new Bitmap(w, h, Bitmap.MonochromeAligned, bits.buffer, 0),
+			shade: new Bitmap(pitch * 8, h, Bitmap.Gray4, pairs.buffer, 0)
+		};
+	},
 	// ── Startup ─────────────────────────────────────────────────
 	start() {
 		const saved = key => {
@@ -694,6 +944,8 @@ const face = {
 		const settings = saved("settings");
 		for (const key in settings)
 			if (typeof settings[key] === typeof this.set[key]) this.set[key] = settings[key];
+
+		this.setTones();
 
 		this.hour = this.date.getHours();
 		const shown = saved("flowerState")?.shown;
@@ -706,8 +958,8 @@ const face = {
 		}
 
 		// Saved ids are trusted only if three known images are where they should be.
-		const ids = saved("resmap2");
-		if (ids?.length === 68) {
+		const ids = saved("resmap3");
+		if (ids?.length === 76) {
 			this.res = Uint8Array.from(ids);
 			if (!(this.art(0) && this.art(9) && this.art(21))) this.res = null;
 		}

@@ -158,6 +158,54 @@
                     "type": "raw"
                 },
                 {
+                    "file": "data/shadow_petal.pdc",
+                    "name": "SHADOW_PETAL",
+                    "targetPlatforms": null,
+                    "type": "raw"
+                },
+                {
+                    "file": "data/shadow_fall_1.pdc",
+                    "name": "SHADOW_FALL_1",
+                    "targetPlatforms": null,
+                    "type": "raw"
+                },
+                {
+                    "file": "data/shadow_fall_2.pdc",
+                    "name": "SHADOW_FALL_2",
+                    "targetPlatforms": null,
+                    "type": "raw"
+                },
+                {
+                    "file": "data/shadow_fall_3.pdc",
+                    "name": "SHADOW_FALL_3",
+                    "targetPlatforms": null,
+                    "type": "raw"
+                },
+                {
+                    "file": "data/shadow_grow_1.pdc",
+                    "name": "SHADOW_GROW_1",
+                    "targetPlatforms": null,
+                    "type": "raw"
+                },
+                {
+                    "file": "data/shadow_grow_2.pdc",
+                    "name": "SHADOW_GROW_2",
+                    "targetPlatforms": null,
+                    "type": "raw"
+                },
+                {
+                    "file": "data/shadow_grow_3.pdc",
+                    "name": "SHADOW_GROW_3",
+                    "targetPlatforms": null,
+                    "type": "raw"
+                },
+                {
+                    "file": "data/shadow_fold.pdc",
+                    "name": "SHADOW_FOLD",
+                    "targetPlatforms": null,
+                    "type": "raw"
+                },
+                {
                     "file": "data/face_12_11_1.pdc",
                     "name": "FACE_12_11_1",
                     "targetPlatforms": null,
