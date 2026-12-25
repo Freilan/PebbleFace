@@ -15,6 +15,7 @@
         ],
         "displayName": "Yoshi Flower",
         "enableMultiJS": true,
+        "manifestVersion": 2,
         "messageKeys": [
             "BackgroundColor",
             "ShowDots",
@@ -502,6 +503,21 @@
             "emery"
         ],
         "uuid": "45a40590-9e1c-417b-ad42-1c9a0de8858f",
+        "usesPermissions": [
+            {
+                "name": "Location",
+                "reason": "To get your local weather"
+            },
+            {
+                "name": "Internet",
+                "parameters": {
+                    "domains": [
+                        "api.open-meteo.com"
+                    ]
+                },
+                "reason": "To get the weather forecast"
+            }
+        ],
         "watchapp": {
             "watchface": true
         }

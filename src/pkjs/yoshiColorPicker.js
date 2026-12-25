@@ -7,25 +7,23 @@
 // manipulator reads/writes -- so to the rest of Clay this behaves exactly like
 // a normal value component bound to the YoshiColor messageKey.
 //
-// The thumbnails are HOT-LINKED from the public repo (raw.githubusercontent),
-// so they cost ZERO watch resource slots (we're at the resource ceiling). If an
-// image is missing or slow, the tile still works -- the color name is always
+// The thumbnails are built in (yoshiPictures.js), so the settings page needs no
+// website, and they take no room on the watch. The color name is always
 // shown beneath it. Modeled on Clay's own `color` component.
 
-var IMG_BASE =
-  'https://raw.githubusercontent.com/Freilan/PebbleFace/main/config-images/';
+var pictures = require('./yoshiPictures');
 
 var COLORS = [
-  { value: '0', name: 'Green',      file: 'yoshi_green.png'  },
-  { value: '1', name: 'Light Blue', file: 'yoshi_lblue.png'  },
-  { value: '2', name: 'Red',        file: 'yoshi_red.png'    },
-  { value: '3', name: 'Yellow',     file: 'yoshi_yellow.png' }
+  { value: '0', name: 'Green',      picture: pictures.green },
+  { value: '1', name: 'Light Blue', picture: pictures.lblue },
+  { value: '2', name: 'Red',        picture: pictures.red },
+  { value: '3', name: 'Yellow',     picture: pictures.yellow }
 ];
 
 function tile(c) {
   return '<i class="yoshicolor-opt" data-value="' + c.value + '">' +
            '<span class="yoshicolor-thumb" style="background-image:url(' +
-             IMG_BASE + c.file + ')"></span>' +
+             c.picture + ')"></span>' +
            '<span class="yoshicolor-name">' + c.name + '</span>' +
          '</i>';
 }
