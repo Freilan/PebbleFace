@@ -627,7 +627,7 @@ const face = {
 				+ " " + String(date.getDate()).padStart(2, "0");
 			const dayW = render.getTextWidth(day, font), monthW = render.getTextWidth(month, font);
 			if (round) {
-				add("day", day, CX - dx - (dayW >> 1) - (out ? 12 : 6), upY - 2 - half);
+				add("day", day, CX - dx - (dayW >> 1) - (out ? 12 : 8), upY - 2 - half);
 				add("month", month, CX - r - (monthW >> 1) - 5 - out, CY - half);
 			}
 			else {
