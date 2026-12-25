@@ -64,9 +64,10 @@ the background, are plain shapes (`shadow_*.pdc`), and the shadows of the bee, d
 weather are small bitmaps with 33% black pixels, made by the script when they change.
 The steps are listed above `setTones()` in `main.js`.
 
-Yoshi's head (10px down) and tongue (8px) would take 9 KB as bitmaps, so `yoshiShadow()`
+The smiley (6px down) and Yoshi's head (10px) and tongue (8px) would take up to 9 KB as
+bitmaps, so `headShadow()`
 keeps only the parts that show, as up to about 190 rectangles (1.5 KB), and paints them
-from one small 33% black tile. It's worked out once a minute, before painting.
+from one small 33% black tile. For Yoshi it's worked out once a minute, before painting.
 
-After changing petal, bee, weather or Yoshi art, run `tools/tag_pdcs.py`, then
+After changing petal, bee, weather, smiley or Yoshi art, run `tools/tag_pdcs.py`, then
 `tools/make_shadows.py`, and paste the lines it prints into `shapes` in `main.js`.

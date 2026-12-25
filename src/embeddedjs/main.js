@@ -67,7 +67,7 @@ const face = {
 	flat: 0, under: 0,                // their colors, from the background color
 	shades: [], shadeAt: [],          // the petals' shadow, 3 copies, and their quarter turns
 	shadows: {},                      // the others: hand, icon, and the date and weather text
-	cast: null,                       // Yoshi's and his tongue's (see yoshiShadow)
+	cast: null,                       // the smiley's, or Yoshi's and his tongue's (see headShadow)
 
 	// Animation window after a flick/tap: 32 ticks of 250ms = ~8s.
 	tick: 0, animLeft: 0, animTimer: null,
@@ -574,11 +574,17 @@ const face = {
 					this.ballY = CY + mouth - tip;
 					this.tongueAt = minute;
 					this.shadows.hand = this.outlined(1, this.tongueX, this.ballY + drop, turn, px, tip);
-					this.cast = this.yoshiShadow(Math.round(minute / 7.5) % 8, turn, px, tip, end);
+					// The heads facing left are mirror images of the ones facing right.
+					const facing = Math.round(minute / 7.5) % 8, flip = facing > 4, size = 145 * s >> 1;
+					this.cast = this.headShadow(14 + (flip ? 8 - facing : facing), CX - size + (flip ? 144 * s : 0),
+						CY - size, flip ? -2 * s : 2 * s, 10, 2, { turn, px, tip, end });
 				}
 			}
 			return;
 		}
+		// The smiley moves a pixel or two between its pictures, so its shadow starts 4px under it.
+		if (this.faces.length)
+			this.cast ??= this.headShadow(19, CX - (105 * s >> 1), CY - (106 * s >> 1), 2 * s, 6, 4);
 		// The bee is the minute hand.
 		if (minute !== this.beeAt) {
 			const image = this.art(21);
@@ -604,6 +610,7 @@ const face = {
 		}
 		// Smiley, flipping between its 2 frames about once a second while animating.
 		const i = (this.animLeft && this.faces.length > 1) ? (this.tick >> 2) & 1 : 0;
+		if (this.cast && this.faces[i]) this.runs(this.cast.heads);
 		if (this.faces[i])
 			render.drawDCI(this.faces[i], CX - ((104 + this.faceSet) * s >> 1), CY - ((106 + i) * s >> 1));
 	},
@@ -841,7 +848,7 @@ const face = {
 	// Outlines of the art, made by tools/make_shadows.py: two characters a point (x, y,
 	// from "%" = 0), "!" between separate pieces. The bee, the ball, the weather slots 22-27
 	// and 62-66, then at half size: the tongue's shaft (only y is halved) and Yoshi's head
-	// facing up, up right, right, down right and down.
+	// facing up, up right, right, down right and down; last, the smiley.
 	shapes: [
 		"0),2-:0A8I:JADIGODQ?O8R0P+J(C*>%:$6%",   // bee
 		"1%+&')%2&7);2>7<;9>1<+9'",   // Tongue_Ball
@@ -862,6 +869,7 @@ const face = {
 		"A%='8+4249-;,>,D+G%M$P&S.Y.a/c2f;fCkKmRlWiXg`deai\\kXnOmGj@e9_5Z4U3O4N/O,M)J&",   // GreenYoshiHead-R
 		"<%8(3-26.9-;-C'I&O(S.Y/_2c6d<d>eAhGlLmPmVjYe_ce_h[kTlOkEh?a8]5S3R,N'K'H'A%",   // GreenYoshiHead-DR
 		"C%='9+626;0@-D+J+O,T/Z9c=iEmKmOmTjXg[`dYgRgIdB\\:\\3X)V'P%I&",   // GreenYoshiHead-D
+		":%7&+.'4%=&H+O4V9XAYFYPTVMYCX6Q+G&",   // face_12_11_1
 	],
 	// The points of shape n, scaled and turned just like its image: [x, y, x, y...] a piece.
 	trace(n, angle, px, py, sx, sy) {
@@ -905,13 +913,16 @@ const face = {
 		}
 		return this.bitmaps(x + left, y + top, w, h, bits);
 	},
-	// Yoshi's own shadow, 10px down, and his tongue's, 8px. As bitmaps they'd take 9 KB, so
-	// only the parts that show are kept, as rectangles: for each column of pixels, the
-	// shape moved down, minus the shape. Where two shadows meet they don't darken twice:
-	// the tongue's leaves out the head's, and what the ball's own shadow covers.
-	yoshiShadow(facing, turn, px, tip, end) {
-		const s = render.width / 260, CX = render.width >> 1, CY = render.height >> 1;
-		const size = 145 * s >> 1, flip = facing > 4, down = Math.round(10 * s), drop = Math.round(8 * s);
+	// The shadow of what's in the middle: the smiley, or Yoshi's head (shape n, drawn at
+	// (left, top), `down` px lower) and his tongue (8px lower). As bitmaps they'd take up to
+	// 9 KB, so only the parts that show are kept, as rectangles: for each column of pixels,
+	// the shape moved down, minus the shape (less `trim` px, which go under its outline).
+	// Where two shadows meet they don't darken twice: the tongue's leaves out the head's,
+	// and what the ball's own shadow covers.
+	headShadow(n, left, top, scale, down, trim, tongue) {
+		const s = render.width / 260, CX = render.width >> 1;
+		const mouth = (render.height >> 1) + Math.round(52 * s), drop = Math.round(8 * s);
+		down = Math.round(down * s);
 		// Where a shape is in screen column x: [from, to, from, to...]
 		const cuts = (points, dx, dy, x) => {
 			const list = [], mid = x + 0.5 - dx;
@@ -950,16 +961,21 @@ const face = {
 				else shadow.push(x, y, 1, h);
 			}
 		};
-		const head = this.trace(14 + (flip ? 8 - facing : facing), 0, 0, 0, flip ? -2 * s : 2 * s, 2 * s)[0];
-		const shaft = this.trace(13, turn, px, end, s, 2 * end / 152)[0], ball = this.trace(1, turn, px, tip, s, s)[0];
-		const heads = [], tongues = [], mouth = CY + Math.round(52 * s);
+		const head = this.trace(n, 0, 0, 0, scale, 2 * s)[0], heads = [], tongues = [];
+		let shaft, ball;
+		if (tongue) {
+			const { turn, px, tip, end } = tongue;
+			shaft = this.trace(13, turn, px, end, s, 2 * end / 152)[0];
+			ball = this.trace(1, turn, px, tip, s, s)[0];
+		}
 		for (let x = 0; x < render.width; x++) {
-			const face = Math.abs(x - CX) > size + 3 ? [] : cuts(head, CX - size + (flip ? 144 * s : 0), CY - size, x);
-			const under = minus(moved(face, down), face, 0, 2);     // 2px go under his outline
+			const face = Math.abs(x - CX) > 76 * s ? [] : cuts(head, left, top, x);
+			const under = minus(moved(face, down), face, 0, trim);
 			add(heads, x, under);
-			const tongue = cuts(shaft, CX - px, mouth - end, x);
-			if (!tongue.length) continue;
-			let runs = minus(moved(tongue, drop), tongue, 0, 2);
+			if (!tongue) continue;
+			const { px, tip, end } = tongue, line = cuts(shaft, CX - px, mouth - end, x);
+			if (!line.length) continue;
+			let runs = minus(moved(line, drop), line, 0, 2);
 			runs = minus(runs, cuts(ball, CX - px, mouth - tip, x), drop, 0);
 			add(tongues, x, minus(runs, under, 0, 0));
 		}

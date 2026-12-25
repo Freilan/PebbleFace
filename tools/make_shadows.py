@@ -3,7 +3,7 @@
 
   - petals (every frame): writes resources/data/shadow_*.pdc, one solid shape
     each. The watchface gives them the shadow color and turns them into place.
-  - bee, weather icons, and Yoshi's heads and tongue: prints the text for `shapes` in
+  - bee, weather icons, smiley, and Yoshi's heads and tongue: prints the text for `shapes` in
     src/embeddedjs/main.js. The watchface paints these into small bitmaps itself,
     because PebbleOS only blends bitmaps, never shapes.
 
@@ -35,14 +35,15 @@ FIRST_SLOT = 68
 
 # In the order of `shapes` in main.js: the bee, the ball, weather slots 22-27 and
 # 62-66, then the tongue's shaft and Yoshi's heads. The left-facing heads are mirror
-# images of the right-facing ones, and all four colors have the same outline.
+# images of the right-facing ones, and all four colors have the same outline. The
+# smileys are nearly the same too, so the first one's outline does for all of them.
 SHAPES = ["bee", "Tongue_Ball",
           "icon_cloudy", "icon_pcloudy", "icon_clear", "icon_rain", "icon_snow", "icon_storm",
           "icon_clear_night", "icon_pcloudy_night", "icon_drizzle", "icon_foggy", "icon_sleet",
           "Tongue_Shaft", "GreenYoshiHead-U", "GreenYoshiHead-UR", "GreenYoshiHead-R",
-          "GreenYoshiHead-DR", "GreenYoshiHead-D"]
+          "GreenYoshiHead-DR", "GreenYoshiHead-D", "face_12_11_1"]
 # The big ones are stored at half size (x, y), and with less detail.
-HALVED = {"Tongue_Shaft": (1, 2), **{name: (2, 2) for name in SHAPES if "Yoshi" in name}}
+HALVED = {"Tongue_Shaft": (1, 2), **{name: (2, 2) for name in SHAPES if "Yoshi" in name or "face" in name}}
 
 def commands(path):
     """The draw commands of a one-frame PDCS file: (type, stroke width, stroke, fill, open or radius, points)."""
