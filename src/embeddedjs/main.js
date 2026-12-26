@@ -1077,6 +1077,27 @@ const face = {
 			shade: new Bitmap(pitch * 8, h, Bitmap.Gray4, pairs.buffer, 0)
 		};
 	},
+	// ── TESTING ONLY: never merge this branch ───────────────────
+	// A fast clock: 10 minutes every 2 seconds, so a day takes about 5 minutes. It
+	// starts at 9 AM. From 6 AM it flicks the wrist every hour (6 AM catches up on the
+	// night), every 2 hours the weather changes, and every midnight it swaps between the
+	// flower and Yoshi. Nothing is saved, and the phone isn't asked for weather.
+	timeLapse(minute) {
+		const save = this.save, codes = [0, 3, 63, 101, 45, 73, 95, 53, 56, 100, 1];
+		this.save = (key, value) => { if (key === "resmap3") save(key, value); };
+		this.askWeather = () => { };
+		let clock = new Date(2026, 11, 26, 9).getTime(), n = 0;
+		Timer.repeat(() => {
+			clock += 600000;
+			n++;
+			minute({ date: new Date(clock) });
+			if (this.charging || !this.res) return;
+			if (n % 12 === 0) this.weather = { c: (n * 7) % 700 - 300, code: codes[n / 12 % codes.length] };
+			if (n % 144 === 90) this.applySettings(new Map([["YoshiMode", this.set.yoshiMode ? 0 : 1]]));
+			if (n % 6 === 0 && (this.hour >= 6)) this.look();
+		}, 2000);
+	},
+
 	// ── Startup ─────────────────────────────────────────────────
 	start() {
 		const saved = key => {
@@ -1155,7 +1176,7 @@ const face = {
 		if (now?.charging) this.setCharging(true);
 		else this.look();
 
-		watch.addEventListener("minutechange", event => {
+		const minute = event => {
 			const hour = event.date.getHours();
 			if (hour !== this.hour) {
 				this.hour = hour;
@@ -1166,8 +1187,9 @@ const face = {
 			// Weather: every hour, or every 5 minutes while an answer is overdue.
 			const minute = event.date.getMinutes();
 			if (!minute || (minute % 5 === 0 && Date.now() - this.weatherAt > 3900000)) this.askWeather();
-		});
+		};
 		watch.addEventListener("didFocus", visible => this.focus(visible));
+		this.timeLapse(minute);
 	}
 };
 
