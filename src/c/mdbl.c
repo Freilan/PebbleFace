@@ -26,7 +26,7 @@ int main(void) {
     .recordSize = sizeof(MdblCreationRecord),
     .stack = 6144,
     .slot  = 32768,
-    .chunk = 16384,
+    .chunk = 18432,
     .flags = 0,   // set to 1 to log memory use once a second while app logs are open
     .fxBuildFFI = NULL,
   };

@@ -67,6 +67,7 @@ const face = {
 	flat: 0, under: 0,                // their colors, from the background color
 	shades: [], shadeAt: [],          // the petals' shadow, 3 copies, and their quarter turns
 	shadows: {},                      // the others: hand, icon, and the date and weather text
+	stamps: [],                       // those of the icon and text, as a list
 	cast: null,                       // the smiley's, or Yoshi's and his tongue's (see headShadow)
 
 	// Animation window after a flick/tap: 32 ticks of 250ms = ~8s.
@@ -202,10 +203,11 @@ const face = {
 				Timer.clear(this.animTimer);
 				this.animTimer = null;
 				this.animLeft = 0;
+				this.moving = [];                   // 3 petal frames it won't need at rest
 			}
 			if (!this.planTimer) this.draw();       // a running cascade draws for us
 			// Images live outside the pool the GC watches, so keep it running.
-			new ArrayBuffer(2048);
+			for (let i = 0; i < 4; i++) new ArrayBuffer(512);
 		}, 250);
 		this.catchUp();
 	},
@@ -264,7 +266,7 @@ const face = {
 		}
 		this.draw();
 		// Keep the GC running. Small asks: one that doesn't fit would abort the app.
-		for (let i = 0; i < 4; i++) new ArrayBuffer(2048);
+		for (let i = 0; i < 16; i++) new ArrayBuffer(512);
 	},
 	endCascade() {
 		Timer.clear(this.planTimer);
@@ -304,6 +306,7 @@ const face = {
 		this.shades = [];                           // no shadows while charging
 		this.shadeAt = [];
 		this.shadows = {};
+		this.stamps = [];
 		this.cast = null;
 		if (on) {
 			if (this.animTimer) Timer.clear(this.animTimer);
@@ -368,7 +371,7 @@ const face = {
 			this.draw();
 			// Run the GC every frame: each one drops two turned petals, and this is the
 			// tightest mode for memory, above all on the Time 2, which keeps shrunk copies.
-			for (let i = 0; i < 3; i++) new ArrayBuffer(4096);
+			for (let i = 0; i < 12; i++) new ArrayBuffer(1024);
 			this.chargeNext(Date.now() - from);
 		}, Math.max(pace - took, 70));
 	},
@@ -432,11 +435,11 @@ const face = {
 				render.begin();
 				this.drawCenter();
 				render.end();
-				for (const key in this.shadows) if (key !== "hand") this.shade(this.shadows[key]);
+				this.shade(this.stamps);
 				render.begin();
 				this.drawInfo();
 				render.end();
-				this.shade(this.shadows.hand);
+				this.shade(this.shadows.hand && [this.shadows.hand]);
 				// The minute hand goes on top of the date and weather: the bee, or the
 				// ball of Yoshi's tongue.
 				render.begin();
@@ -574,6 +577,7 @@ const face = {
 					this.tongueY = CY + mouth - end;
 					this.ballY = CY + mouth - tip;
 					this.tongueAt = minute;
+					this.shadows.hand = null;
 					this.shadows.hand = this.outlined(1, this.tongueX, this.ballY + drop, turn, px, tip);
 					// The heads facing left are mirror images of the ones facing right.
 					const facing = Math.round(minute / 7.5) % 8, flip = facing > 4, size = 145 * s >> 1;
@@ -595,6 +599,7 @@ const face = {
 				this.beeX = Math.round(CX + r * Math.sin(angle)) - p;
 				this.beeY = Math.round(CY - r * Math.cos(angle)) - p;
 				this.beeAt = minute;
+				this.shadows.hand = null;
 				this.shadows.hand = this.outlined(0, this.beeX, this.beeY + drop, Math.PI - angle, p, p);
 			}
 		}
@@ -621,15 +626,20 @@ const face = {
 		const W = render.width, H = render.height, s = W / 260, round = W === H, set = this.set;
 		const old = this.shadows, drop = Math.round(4 * s);
 		this.shadows = { hand: old.hand };
+		this.stamps = [];
 		this.info = [];
 		const add = (name, string, x, y, ring) => {
 			this.info.push({ string, x, y, ring });
 			let shadow = old[name];
-			if (shadow?.key !== string) shadow = this.lettering(string, ring);
+			if (shadow?.key !== string) {
+				shadow = old[name] = null;          // let go of the old one first
+				shadow = this.lettering(string, ring);
+			}
 			if (!shadow) return;
 			shadow.x = x - 2;                       // the text has a 2px outline
 			shadow.y = y - 2 + drop;
 			this.shadows[name] = shadow;
+			this.stamps.push(shadow);
 		};
 		const CX = W >> 1, CY = H >> 1, half = font.height >> 1, date = this.date;
 		// Side petals' middles. In Yoshi mode the text moves out 10px to clear his head.
@@ -676,11 +686,13 @@ const face = {
 					this.info.push({ icon: this.icon, x, y });
 					let shadow = old.icon;
 					if (shadow?.key !== slot || shadow.at !== x) {
+						shadow = old.icon = null;
 						shadow = this.outlined(slot < 62 ? slot - 20 : slot - 54, x, y + drop, 0, 0, 0);
 						shadow.key = slot;
 						shadow.at = x;
 					}
 					this.shadows.icon = shadow;
+					this.stamps.push(shadow);
 				}
 			}
 		}
@@ -832,18 +844,22 @@ const face = {
 			this.runs(false, this.under);
 			this.runs(true, this.under);
 		}
-		for (const key in this.shadows) {
-			const shadow = this.shadows[key];
-			if (shadow) render.drawMonochrome(shadow.solid, this.under, undefined, shadow.x, shadow.y);
-		}
+		// Drawing one of our own bitmaps holds off the garbage collector until render.end().
+		// If the script needs memory before then and the pool is full, the face dies. So no
+		// new objects, arrays or strings from here, and no for...in, which makes some too.
+		for (let i = 0; i < this.stamps.length; i++) this.solid(this.stamps[i]);
+		if (this.shadows.hand) this.solid(this.shadows.hand);
 		render.end();
 	},
-	// Darken what's already on the screen. In its own begin/end, because drawing one
-	// of our own bitmaps holds off the garbage collector until the end.
-	shade(shadow) {
-		if (!shadow) return;
+	solid(shadow) {
+		render.drawMonochrome(shadow.solid, this.under, undefined, shadow.x, shadow.y);
+	},
+	// Darken what's already on the screen, for a list of shadows. In its own begin/end,
+	// and with nothing new inside: see drawShadows.
+	shade(list) {
+		if (!list?.length) return;
 		render.begin();
-		render.drawBitmap(shadow.shade, shadow.x, shadow.y);
+		for (let i = 0; i < list.length; i++) render.drawBitmap(list[i].shade, list[i].x, list[i].y);
 		render.end();
 	},
 	// Outlines of the art, made by tools/make_shadows.py: two characters a point (x, y,
@@ -922,8 +938,9 @@ const face = {
 	// Where two shadows meet they don't darken twice: the tongue's leaves out the head's,
 	// and what the ball's own shadow covers.
 	// The rectangles go straight into one fixed block, used again every minute: [x, y, w, h],
-	// up to 100 for the head, then up to 100 for the tongue. A plain array takes 16 bytes a
-	// number while it grows, which overflowed the 16 KB pool and crashed the face.
+	// up to 100 for the head, then up to 100 for the tongue. (Every number fits in a byte:
+	// both end before x = 250.) A plain array takes 16 bytes a number while it grows, which
+	// overflowed the string/array pool and crashed the face.
 	headShadow(n, left, top, scale, down, trim, tongue) {
 		const s = render.width / 260, CX = render.width >> 1;
 		const mouth = (render.height >> 1) + Math.round(52 * s), drop = Math.round(8 * s);
@@ -956,7 +973,8 @@ const face = {
 		};
 		const moved = (runs, by) => runs.map(y => y + by);
 		const tile = this.cast?.tile ?? new Bitmap(64, 16, Bitmap.Gray4, new Uint8Array(256).fill(0xAA).buffer, 0);
-		const rects = this.cast?.rects ?? new Int16Array(800);
+		let rects = this.cast?.rects;
+		if (!rects || (tongue && rects.length < 800)) rects = new Uint8Array(tongue ? 800 : 400);
 		// Add a column's runs, widening the last few rectangles if they match. `start` is the
 		// first free place, `first` where this shadow begins. Returns the next free place.
 		const add = (first, start, x, runs) => {

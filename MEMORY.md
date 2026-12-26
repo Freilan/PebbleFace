@@ -10,6 +10,8 @@ The Round 2 (Gabbro) gives an Alloy app about 118 KB. Everything shares it:
 | Artwork and buffers, at the busiest moment | ~34 KB* | ~29 KB |
 | **Left over** | **~7 KB** | **~24 KB** |
 
+(This table is from before the shadows. See the next section for now.)
+
 \* Before the PebbleOS 4.17 problem described below, which takes it past 125 KB.
 
 **Measured in the CloudPebble emulator (Dec 22, normal mode, at rest):** object pool
@@ -18,12 +20,21 @@ The Round 2 (Gabbro) gives an Alloy app about 118 KB. Everything shares it:
 The table is estimated from running this script in Moddable's own JS engine on a computer,
 calibrated against June's on-watch logs.
 
-**Drop shadows (December 2026, estimated on a computer, not yet on a watch):** the
-script grew by 10 KB (3 of it for Yoshi's head and tongue), and the shadows' own bitmaps and shapes take about 4 KB (3.6 of it
-in the string pool, none while charging). To make room, charging and the petal
-catch-up now run the GC more often: their busiest moments need about 10 KB less on
-Emery and 8 KB less on Gabbro (charging), and 4 KB less (catch-up). So the tightest
-mode, charging on Emery, should end up with about as much room as before.
+## Headroom after the shadows (Gabbro, December 25, 2026)
+
+The shadows left the string/array pool nearly full, and the watch died of "memory full"
+after a few hours. At the busiest moment, in KB:
+
+| | Dec 22, measured at rest | With shadows (73a5146) | Now |
+|---|---|---|---|
+| Object pool | 14.7 of 32.8 | ~23 of 32.8 | ~23 of 32.8 |
+| String/array pool | 5.8 of 16.4 | **~15.8 of 16.4** | ~13 of 18.4 |
+| App heap left for art | 35 free | not worked out | ~8 free, ~18 at rest |
+
+The last two columns are estimates: the change in what the script itself keeps, counted in
+Moddable's own engine, added to the Dec 22 readings. Emery is about the same, with 1 KB more
+of the string/array pool free. A simulated two days, minute by minute, runs clean at these
+sizes; the old version ran out.
 
 ## Rules
 
@@ -37,9 +48,15 @@ mode, charging on Emery, should end up with about as much room as before.
   `WeakRef` that the engine only lets go of when a job ends, and jobs no longer
   end. Opening every image takes ~125 KB. `tools/tag_pdcs.py` repacks new art.
 - **Never build a long plain array.** Each number in one takes 16 bytes, and growing it
-  copies it, all inside the 16 KB string/array pool. Yoshi's shadow crashed the face this
+  copies it, all inside the 18 KB string/array pool. Yoshi's shadow crashed the face this
   way (December 25, 2026: about 180 rectangles, several times the free pool). Use a typed
   array of a fixed size, and keep it.
+- **Nothing new between drawing one of our own bitmaps and `render.end()`**: no objects,
+  arrays, strings or `for...in`. The GC is held off in between, so if the pool happens to be
+  full of leftovers, the face dies. `render.end()` then runs a full GC, so also keep the
+  number of begin/end pairs with such bitmaps low (4 a frame now).
+- To make the GC run, use many small `new ArrayBuffer(512)`, not a few big ones: a big one
+  has to fit on top of everything else.
 - Art is freed only by the garbage collector, which can't see its size. Load each
   piece once, keep it, and never open many in one timer job.
 - **Load art before painting, never during it.** The system copies the screen when
@@ -70,7 +87,7 @@ The steps are listed above `setTones()` in `main.js`.
 
 The smiley (8px down) and Yoshi's head (10px) and tongue (8px) would take up to 9 KB as
 bitmaps, so `headShadow()`
-keeps only the parts that show, as up to 200 rectangles in one fixed block (1.6 KB), and
+keeps only the parts that show, as up to 200 rectangles in one fixed block (0.8 KB), and
 paints them from one small 33% black tile. For Yoshi it's worked out once a minute, before painting.
 
 After changing petal, bee, weather, smiley or Yoshi art, run `tools/tag_pdcs.py`, then
